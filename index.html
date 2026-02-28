@@ -1,0 +1,2961 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PO Brain</title>
+<style>
+/* ── Reset & Custom Properties ───────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:        #0d0d0d;
+  --surface:   #1a1a1a;
+  --surface2:  #242424;
+  --border:    #2e2e2e;
+  --accent:    #7c6af7;
+  --accent-dim:#4e41c4;
+  --text:      #e8e8e8;
+  --text-dim:  #888;
+  --green:     #22c55e;
+  --red:       #ef4444;
+  --yellow:    #f59e0b;
+  --blue:      #3b82f6;
+  --radius:    10px;
+  --nav-h:     56px;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ── Nav ─────────────────────────────────────────────────────────────── */
+nav {
+  height: var(--nav-h);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  padding: 0 1rem;
+  gap: 1rem;
+  flex-shrink: 0;
+  z-index: 10;
+}
+.nav-brand { font-weight: 700; font-size: 1.1rem; color: var(--accent); letter-spacing: -0.02em; }
+.nav-tabs  { display: flex; gap: 4px; flex: 1; }
+.nav-tab   { padding: 6px 14px; border-radius: 6px; border: none; background: transparent; color: var(--text-dim); cursor: pointer; font-size: 0.875rem; font-weight: 500; transition: background 0.15s, color 0.15s; }
+.nav-tab:hover  { background: var(--surface2); color: var(--text); }
+.nav-tab.active { background: var(--accent); color: #fff; }
+.sync-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 100px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.sync-status .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.sync-status.synced .dot { background: var(--green); }
+.sync-status.pending .dot { background: var(--yellow); }
+.sync-status.syncing .dot { background: var(--blue); animation: pulse 1.5s infinite; }
+.sync-status.failed .dot { background: var(--red); }
+.sync-status.offline .dot { background: var(--text-dim); }
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+/* ── Pages ───────────────────────────────────────────────────────────── */
+.page { display: none; flex: 1; overflow: hidden; }
+.page.active { display: flex; }
+.hidden { display: none !important; }
+
+/* ── Chat Page ───────────────────────────────────────────────────────── */
+#page-chat { flex-direction: column; }
+
+.chat-header {
+  padding: 10px 1rem;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  background: var(--surface);
+}
+.chat-header-title { font-size: 0.875rem; color: var(--text-dim); }
+.provider-badge {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 10px; background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 100px; font-size: 0.78rem; font-weight: 600; color: var(--text);
+}
+.provider-badge .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+.chat-header-actions { margin-left: auto; display: flex; gap: 6px; }
+
+.btn-icon {
+  width: 32px; height: 32px; border-radius: 6px; border: 1px solid var(--border);
+  background: transparent; color: var(--text-dim); cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 1rem; transition: background 0.15s, color 0.15s;
+}
+.btn-icon:hover { background: var(--surface2); color: var(--text); }
+.btn-icon:disabled { opacity: 0.35; cursor: not-allowed; }
+
+.messages-container {
+  flex: 1; overflow-y: auto; padding: 1.5rem 1rem;
+  display: flex; flex-direction: column; gap: 1.5rem; scroll-behavior: smooth;
+}
+.messages-container::-webkit-scrollbar { width: 6px; }
+.messages-container::-webkit-scrollbar-track { background: transparent; }
+.messages-container::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+.empty-state {
+  flex: 1; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 12px; color: var(--text-dim); text-align: center; padding: 2rem;
+}
+.empty-state .empty-icon { font-size: 3rem; opacity: 0.4; }
+.empty-state h3 { font-size: 1.1rem; color: var(--text); }
+.empty-state p  { font-size: 0.875rem; max-width: 320px; line-height: 1.6; }
+
+/* Message bubbles */
+.message { display: flex; gap: 10px; max-width: 800px; width: 100%; margin: 0 auto; }
+.message.user { flex-direction: row-reverse; }
+.avatar {
+  width: 32px; height: 32px; border-radius: 8px; display: flex;
+  align-items: center; justify-content: center; font-size: 0.75rem;
+  font-weight: 700; flex-shrink: 0; letter-spacing: 0.02em;
+}
+.avatar.user-avatar { background: var(--accent); color: #fff; }
+.avatar.ai-avatar   { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+.message-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: calc(100% - 42px); }
+.message-meta { font-size: 0.72rem; color: var(--text-dim); display: flex; align-items: center; gap: 6px; }
+.message.user .message-meta { flex-direction: row-reverse; }
+.message-content {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 10px 14px; line-height: 1.65; font-size: 0.9rem; word-break: break-word;
+}
+.message.user  .message-content { background: var(--accent-dim); border-color: var(--accent); color: #fff; }
+.message.error .message-content { background: #2a1212; border-color: var(--red); color: #fca5a5; }
+
+/* Markdown */
+.message-content code { font-family: 'SF Mono','Fira Code',monospace; background: rgba(255,255,255,0.08); padding: 1px 5px; border-radius: 4px; font-size: 0.85em; }
+.message-content pre  { background: #111; border: 1px solid var(--border); border-radius: 6px; padding: 12px; overflow-x: auto; margin: 8px 0; }
+.message-content pre code { background: none; padding: 0; font-size: 0.82em; line-height: 1.55; }
+.message-content p { margin-bottom: 0.5em; }
+.message-content p:last-child { margin-bottom: 0; }
+.message-content ul, .message-content ol { padding-left: 1.4em; margin-bottom: 0.5em; }
+.message-content li { margin-bottom: 0.25em; }
+.message-content strong { font-weight: 600; }
+.message-content em { font-style: italic; }
+.message-content h1, .message-content h2, .message-content h3 { font-weight: 700; margin: 0.75em 0 0.35em; line-height: 1.3; }
+.message-content h1 { font-size: 1.2em; }
+.message-content h2 { font-size: 1.1em; }
+.message-content h3 { font-size: 1em; }
+.message-content blockquote { border-left: 3px solid var(--border); padding-left: 12px; color: var(--text-dim); margin: 8px 0; }
+.message-content hr { border: none; border-top: 1px solid var(--border); margin: 12px 0; }
+.message-content a { color: var(--accent); }
+
+/* Streaming cursor */
+.cursor { display: inline-block; width: 2px; height: 1em; background: var(--accent); vertical-align: text-bottom; animation: blink 1s step-end infinite; margin-left: 1px; }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+
+/* Input area */
+.input-area { padding: 0.75rem 1rem 1rem; border-top: 1px solid var(--border); background: var(--surface); flex-shrink: 0; }
+
+.input-row {
+  display: flex; gap: 8px; align-items: flex-end;
+  max-width: 800px; margin: 0 auto;
+}
+.input-wrap {
+  flex: 1; position: relative; background: var(--surface2);
+  border: 1px solid var(--border); border-radius: var(--radius); transition: border-color 0.15s;
+}
+.input-wrap:focus-within { border-color: var(--accent); }
+#chat-input {
+  width: 100%; background: transparent; border: none; outline: none;
+  color: var(--text); font-size: 0.9rem; line-height: 1.5;
+  padding: 10px 14px; resize: none; max-height: 200px; min-height: 44px;
+  display: block; font-family: inherit;
+}
+#chat-input::placeholder { color: var(--text-dim); }
+.input-footer { display: flex; justify-content: space-between; align-items: center; padding: 4px 10px 6px; }
+.input-hint { font-size: 0.7rem; color: var(--text-dim); }
+
+.btn-send {
+  width: 44px; height: 44px; border-radius: var(--radius); border: none;
+  background: var(--accent); color: #fff; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 1.1rem; transition: background 0.15s, opacity 0.15s; flex-shrink: 0;
+}
+.btn-send:hover    { background: var(--accent-dim); }
+.btn-send:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* Format chips */
+.format-chips {
+  display: flex; gap: 6px; flex-wrap: wrap;
+  max-width: 800px; margin: 0 auto 8px;
+}
+.format-chip {
+  padding: 4px 10px; border-radius: 100px;
+  border: 1px solid var(--border); background: transparent;
+  color: var(--text-dim); font-size: 0.75rem; font-weight: 500;
+  cursor: pointer; transition: all 0.15s; white-space: nowrap;
+}
+.format-chip:hover  { border-color: var(--accent); color: var(--text); }
+.format-chip.active { border-color: var(--accent); background: var(--accent); color: #fff; }
+
+/* Input actions row */
+.input-actions {
+  display: flex; gap: 6px;
+  max-width: 800px; margin: 6px auto 0;
+}
+.btn-action {
+  padding: 5px 12px; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--surface2);
+  color: var(--text-dim); font-size: 0.78rem; font-weight: 500;
+  cursor: pointer; transition: all 0.15s; display: flex; align-items: center; gap: 5px;
+}
+.btn-action:hover    { border-color: var(--accent); color: var(--text); }
+.btn-action:disabled { opacity: 0.35; cursor: not-allowed; }
+
+/* ── Keys Page ───────────────────────────────────────────────────────── */
+#page-keys { flex-direction: column; overflow-y: auto; }
+.keys-inner { max-width: 680px; width: 100%; margin: 0 auto; padding: 2rem 1rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.keys-title    { font-size: 1.25rem; font-weight: 700; }
+.keys-subtitle { font-size: 0.875rem; color: var(--text-dim); margin-top: 4px; line-height: 1.5; }
+.provider-cards { display: flex; flex-direction: column; gap: 1rem; }
+.provider-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; transition: border-color 0.15s; }
+.provider-card.is-active { border-color: var(--accent); }
+.card-header { display: flex; align-items: center; gap: 10px; padding: 14px 16px; cursor: pointer; user-select: none; }
+.provider-icon { width: 36px; height: 36px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 1.1rem; flex-shrink: 0; }
+.card-info { flex: 1; }
+.card-name { font-weight: 600; font-size: 0.95rem; }
+.card-desc { font-size: 0.78rem; color: var(--text-dim); margin-top: 2px; }
+.card-badges { display: flex; align-items: center; gap: 8px; }
+.badge-key-set { display: flex; align-items: center; gap: 4px; font-size: 0.72rem; color: var(--green); font-weight: 600; }
+.badge-key-set .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+.badge-active { padding: 2px 8px; background: var(--accent); color: #fff; border-radius: 100px; font-size: 0.7rem; font-weight: 700; }
+.chevron { color: var(--text-dim); font-size: 0.8rem; transition: transform 0.2s; }
+.provider-card.expanded .chevron { transform: rotate(180deg); }
+.card-body { display: none; padding: 0 16px 16px; flex-direction: column; gap: 12px; border-top: 1px solid var(--border); }
+.provider-card.expanded .card-body { display: flex; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field label { font-size: 0.8rem; font-weight: 600; color: var(--text-dim); }
+.field input, .field select, .field textarea {
+  background: var(--surface2); border: 1px solid var(--border); border-radius: 6px;
+  color: var(--text); font-size: 0.875rem; padding: 8px 12px; outline: none;
+  width: 100%; font-family: inherit; transition: border-color 0.15s;
+}
+.field input:focus, .field select:focus, .field textarea:focus { border-color: var(--accent); }
+.field input[type="password"] { letter-spacing: 0.1em; }
+.field input[type="password"]::placeholder { letter-spacing: normal; }
+.field select option { background: var(--surface2); }
+.card-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.btn { padding: 7px 14px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface2); color: var(--text); font-size: 0.82rem; font-weight: 600; cursor: pointer; transition: background 0.15s, border-color 0.15s; }
+.btn:hover { background: var(--border); }
+.btn.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.btn-primary:hover { background: var(--accent-dim); border-color: var(--accent-dim); }
+.btn.btn-danger  { border-color: var(--red); color: var(--red); }
+.btn.btn-danger:hover { background: #2a1212; }
+
+/* ── Toast ───────────────────────────────────────────────────────────── */
+#toast-container { position: fixed; bottom: 1.5rem; right: 1.5rem; display: flex; flex-direction: column; gap: 8px; z-index: 1000; pointer-events: none; }
+.toast { padding: 10px 16px; border-radius: 8px; font-size: 0.85rem; font-weight: 500; background: var(--surface2); border: 1px solid var(--border); color: var(--text); animation: toast-in 0.2s ease, toast-out 0.3s ease 2.5s forwards; max-width: 320px; }
+.toast.success { border-color: var(--green); color: var(--green); }
+.toast.error   { border-color: var(--red);   color: var(--red); }
+.toast.warning { border-color: var(--yellow); color: var(--yellow); }
+@keyframes toast-in  { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:translateY(0); } }
+@keyframes toast-out { from { opacity:1; transform:translateY(0); } to { opacity:0; transform:translateY(10px); } }
+
+/* ── Knowledge Page ──────────────────────────────────────────────────── */
+#page-knowledge { flex-direction: column; overflow-y: auto; }
+.knowledge-inner { max-width: 740px; width: 100%; margin: 0 auto; padding: 2rem 1rem; display: flex; flex-direction: column; gap: 1.5rem; }
+.knowledge-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.knowledge-title    { font-size: 1.25rem; font-weight: 700; }
+.knowledge-actions { display: flex; gap: 8px; }
+.knowledge-filters  { display: flex; gap: 6px; }
+.filter-btn { padding: 5px 12px; border-radius: 100px; border: 1px solid var(--border); background: transparent; color: var(--text-dim); font-size: 0.78rem; font-weight: 500; cursor: pointer; transition: all 0.15s; }
+.filter-btn:hover  { border-color: var(--accent); color: var(--text); }
+.filter-btn.active { border-color: var(--accent); background: var(--accent); color: #fff; }
+.knowledge-search {
+  margin-bottom: 1rem;
+}
+#knowledge-search-input {
+  width: 100%;
+  padding: 10px 14px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: 0.9rem;
+}
+#knowledge-search-input:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+.knowledge-section { display: flex; flex-direction: column; gap: 0.75rem; }
+.knowledge-section-heading { font-size: 0.78rem; font-weight: 700; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.06em; padding: 4px 0; border-bottom: 1px solid var(--border); }
+.article-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; display: flex; flex-direction: column; gap: 8px; transition: border-color 0.15s; }
+.article-card:hover { border-color: var(--accent); }
+.article-card-header { display: flex; align-items: flex-start; gap: 8px; }
+.article-card-title  { font-weight: 600; font-size: 0.95rem; flex: 1; line-height: 1.35; min-width: 0; }
+.article-card-actions { display: flex; gap: 4px; flex-shrink: 0; }
+.article-card-meta   { font-size: 0.72rem; color: var(--text-dim); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.article-card-preview { font-size: 0.82rem; color: var(--text-dim); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.type-badge { padding: 2px 7px; border-radius: 4px; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.03em; flex-shrink: 0; }
+.type-badge.type-faq      { background: #1a3a1a; color: var(--green); border: 1px solid #2a5a2a; }
+.type-badge.type-deepdive { background: #1a1a3a; color: #a78bfa; border: 1px solid #2a2a5a; }
+.sync-badge { font-size: 0.68rem; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
+.sync-badge.synced  { color: var(--green); }
+.sync-badge.pending { color: var(--yellow); }
+.sync-badge.failed { color: var(--red); }
+.btn-continue {
+  align-self: flex-start; padding: 4px 10px; border-radius: 6px;
+  border: 1px solid var(--border); background: transparent;
+  color: var(--text-dim); font-size: 0.75rem; cursor: pointer;
+  transition: all 0.15s; margin-top: 2px;
+}
+.btn-continue:hover { border-color: var(--accent); color: var(--accent); }
+.knowledge-empty { text-align: center; padding: 3rem 1rem; color: var(--text-dim); }
+.knowledge-empty .empty-icon { font-size: 3rem; opacity: 0.4; margin-bottom: 1rem; }
+.knowledge-empty h3 { font-size: 1.1rem; color: var(--text); margin-bottom: 8px; }
+.knowledge-empty p  { font-size: 0.875rem; max-width: 320px; margin: 0 auto; line-height: 1.6; }
+
+/* ── Inline Chat Panel ───────────────────────────────────────────────── */
+.inline-chat-panel {
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: var(--radius); overflow: hidden; margin-top: 4px;
+}
+.inline-chat-messages {
+  min-height: 120px; max-height: 280px; overflow-y: auto;
+  padding: 12px; display: flex; flex-direction: column; gap: 10px;
+}
+.inline-chat-messages::-webkit-scrollbar { width: 4px; }
+.inline-chat-messages::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+.inline-msg { padding: 8px 12px; border-radius: 8px; font-size: 0.84rem; line-height: 1.5; max-width: 92%; }
+.inline-msg-user      { background: var(--accent-dim); color: #fff; align-self: flex-end; }
+.inline-msg-assistant { background: var(--surface); border: 1px solid var(--border); align-self: flex-start; color: var(--text); }
+.inline-msg-error     { background: #2a1212; border: 1px solid var(--red); color: #fca5a5; align-self: flex-start; }
+.inline-chat-input-row { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); align-items: center; }
+.inline-chat-input { flex: 1; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-size: 0.84rem; padding: 7px 11px; outline: none; font-family: inherit; transition: border-color 0.15s; }
+.inline-chat-input:focus { border-color: var(--accent); }
+.inline-chat-input::placeholder { color: var(--text-dim); }
+.inline-chat-send { width: 30px; height: 30px; border-radius: 6px; border: none; background: var(--accent); color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 0.85rem; flex-shrink: 0; transition: background 0.15s; }
+.inline-chat-send:hover    { background: var(--accent-dim); }
+.inline-chat-send:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* ── Brain Page ──────────────────────────────────────────────────────── */
+#page-brain { flex-direction: column; overflow-y: auto; }
+.brain-inner { max-width: 680px; width: 100%; margin: 0 auto; padding: 2rem 1rem; display: flex; flex-direction: column; gap: 1.75rem; }
+#brain-setup, #brain-profile { display: flex; flex-direction: column; gap: 1.75rem; }
+.brain-section { display: flex; flex-direction: column; gap: 10px; }
+.brain-section-label { font-size: 0.8rem; font-weight: 700; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.05em; }
+.brain-option-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.brain-option {
+  padding: 8px 16px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--surface2); color: var(--text-dim); font-size: 0.85rem;
+  font-weight: 500; cursor: pointer; transition: all 0.15s;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+}
+.brain-option:hover  { border-color: var(--accent); color: var(--text); }
+.brain-option.active { border-color: var(--accent); background: var(--accent); color: #fff; }
+.brain-option span   { font-size: 0.72rem; opacity: 0.8; font-weight: 400; }
+.brain-option.active span { opacity: 0.85; }
+.brain-topics {
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 12px 14px; font-size: 0.84rem;
+  color: var(--text-dim); line-height: 1.7; min-height: 44px;
+}
+.token-count { font-size: 0.72rem; font-weight: 400; color: var(--green); margin-left: 8px; }
+.brain-wrapper-note { font-size: 0.78rem; color: var(--text-dim); line-height: 1.5; }
+
+/* ── GitHub Page ─────────────────────────────────────────────────────── */
+#page-github { flex-direction: column; overflow-y: auto; }
+.github-step {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 16px;
+  display: flex; align-items: flex-start; gap: 14px;
+}
+.github-step-num {
+  width: 26px; height: 26px; border-radius: 50%; background: var(--accent);
+  color: #fff; display: flex; align-items: center; justify-content: center;
+  font-size: 0.8rem; font-weight: 700; flex-shrink: 0; margin-top: 2px;
+}
+.github-step-body { flex: 1; }
+.github-step-title { font-weight: 600; font-size: 0.95rem; margin-bottom: 6px; }
+.github-step-desc  { font-size: 0.82rem; color: var(--text-dim); line-height: 1.5; }
+.github-connected-card {
+  background: var(--surface); border: 2px solid var(--green);
+  border-radius: var(--radius); padding: 16px;
+}
+.github-connected-title { font-weight: 700; color: var(--green); margin-bottom: 8px; }
+.github-connected-repo  { font-size: 0.9rem; font-weight: 600; }
+.github-connected-link  { font-size: 0.82rem; color: var(--accent); margin-top: 4px; }
+.github-connected-link a { color: var(--accent); }
+
+/* ── Modal (Deep Dive) ───────────────────────────────────────────────── */
+.modal-backdrop {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 100;
+  display: flex; align-items: center; justify-content: center; padding: 1rem;
+}
+.modal-backdrop.hidden { display: none; }
+.modal { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); width: 100%; max-width: 700px; max-height: 90dvh; display: flex; flex-direction: column; overflow: hidden; }
+.modal-header { padding: 14px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 10px; }
+.modal-header h2 { font-size: 1rem; font-weight: 700; flex: 1; }
+.modal-body { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.modal-footer { padding: 12px 16px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 8px; }
+#dd-title-input { width: 100%; background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-size: 1rem; font-weight: 600; padding: 8px 12px; outline: none; font-family: inherit; transition: border-color 0.15s; }
+#dd-title-input:focus { border-color: var(--accent); }
+#dd-content-input { width: 100%; flex: 1; min-height: 300px; background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-size: 0.84rem; font-family: 'SF Mono','Fira Code',monospace; line-height: 1.6; padding: 12px; outline: none; resize: vertical; transition: border-color 0.15s; }
+#dd-content-input:focus { border-color: var(--accent); }
+
+/* ── Jekyll note ─────────────────────────────────────────────────────── */
+.jekyll-note { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; font-size: 0.82rem; color: var(--text-dim); line-height: 1.6; }
+.jekyll-note strong { color: var(--text); }
+.jekyll-note code   { font-family: 'SF Mono','Fira Code',monospace; background: rgba(255,255,255,0.08); padding: 1px 5px; border-radius: 4px; font-size: 0.85em; }
+
+/* ── Export/Import Modal ─────────────────────────────────────────────── */
+#export-modal .modal { max-width: 500px; }
+.export-options {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 16px 0;
+}
+.export-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.export-option:hover {
+  border-color: var(--accent);
+}
+.export-option input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+.export-option label {
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+.export-option small {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--text-dim);
+  margin-top: 2px;
+}
+.export-preview {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px;
+  font-size: 0.8rem;
+  max-height: 200px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  font-family: 'SF Mono', monospace;
+}
+
+/* ── Responsive ──────────────────────────────────────────────────────── */
+@media (max-width: 600px) {
+  .nav-brand { font-size: 0.9rem; }
+  .nav-tab   { padding: 5px 10px; font-size: 0.8rem; }
+  .messages-container { padding: 1rem 0.75rem; }
+  .input-area { padding: 0.5rem 0.75rem 0.75rem; }
+  .format-chips { gap: 4px; }
+  .format-chip  { padding: 3px 8px; font-size: 0.7rem; }
+}
+</style>
+</head>
+<body>
+
+<!-- ── Navigation ───────────────────────────────────────────────────── -->
+<nav>
+  <span class="nav-brand">&#9889; PO Brain</span>
+  <div class="nav-tabs">
+    <button class="nav-tab active" data-page="chat">Chat</button>
+    <button class="nav-tab" data-page="knowledge">Knowledge</button>
+    <button class="nav-tab" data-page="brain">Brain</button>
+    <button class="nav-tab" data-page="github">GitHub</button>
+    <button class="nav-tab" data-page="keys">API Keys</button>
+  </div>
+  <div id="global-sync-status" class="sync-status synced" title="Sync status">
+    <span class="dot"></span>
+    <span class="status-text">Synced</span>
+  </div>
+</nav>
+
+<!-- ── Chat Page ─────────────────────────────────────────────────────── -->
+<div id="page-chat" class="page active">
+  <div class="chat-header">
+    <span class="chat-header-title">Model:</span>
+    <span id="active-provider-badge" class="provider-badge">
+      <span class="dot"></span>
+      <span id="badge-text">None — configure API Keys</span>
+    </span>
+    <div class="chat-header-actions">
+      <button class="btn-icon" id="btn-clear-chat" title="Clear conversation">&#128465;</button>
+    </div>
+  </div>
+
+  <div class="messages-container" id="messages">
+    <div class="empty-state" id="empty-state">
+      <div class="empty-icon">&#128172;</div>
+      <h3>Start a conversation</h3>
+      <p>Set up your <strong>Brain</strong> for personalised answers, then type a message below.</p>
+    </div>
+  </div>
+
+  <div class="input-area">
+    <div class="format-chips">
+      <button class="format-chip" data-format="example">&#128161; Example</button>
+      <button class="format-chip" data-format="summary">&#9889; Summary</button>
+      <button class="format-chip" data-format="howto">&#128295; How-to</button>
+      <button class="format-chip" data-format="impact">&#128188; Impact</button>
+      <button class="format-chip" data-format="full">&#128218; Full</button>
+    </div>
+    <div class="input-row">
+      <div class="input-wrap">
+        <textarea id="chat-input" placeholder="Type a message… (Enter to send, Shift+Enter for newline)" rows="1" autocomplete="off" spellcheck="true"></textarea>
+        <div class="input-footer">
+          <span class="input-hint">Shift+Enter for newline</span>
+        </div>
+      </div>
+      <button class="btn-send" id="btn-send" title="Send message">&#9650;</button>
+    </div>
+    <div class="input-actions">
+      <button class="btn-action" id="btn-save-faq" title="Save conversation as FAQ — no API call" disabled>&#128203; Save FAQ</button>
+      <button class="btn-action" id="btn-deep-dive" title="Preview and save a Deep Dive — no API call" disabled>&#128270; Deep Dive</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Knowledge Page ────────────────────────────────────────────────── -->
+<div id="page-knowledge" class="page">
+  <div class="knowledge-inner">
+    <div class="knowledge-header">
+      <div class="knowledge-title">Knowledge Base</div>
+      <div class="knowledge-actions">
+        <button class="btn-icon" id="btn-export-data" title="Export data">&#128427;</button>
+        <button class="btn-icon" id="btn-import-data" title="Import data">&#128228;</button>
+      </div>
+      <div class="knowledge-filters">
+        <button class="filter-btn active" data-filter="all">All</button>
+        <button class="filter-btn" data-filter="faq">FAQ</button>
+        <button class="filter-btn" data-filter="deepdive">Deep Dive</button>
+      </div>
+    </div>
+    <div class="knowledge-search">
+      <input type="text" id="knowledge-search-input" placeholder="Search knowledge base..." autocomplete="off">
+    </div>
+    <div id="knowledge-list"></div>
+    <div class="jekyll-note">
+      <strong>GitHub Pages:</strong> Connect your repo on the <strong>GitHub</strong> tab. Every saved item auto-publishes. Download any item as <code>.md</code> to add manually to <code>_posts/</code>.
+    </div>
+  </div>
+</div>
+
+<!-- ── Brain Page ────────────────────────────────────────────────────── -->
+<div id="page-brain" class="page">
+  <div class="brain-inner">
+
+    <!-- Setup view -->
+    <div id="brain-setup">
+      <div>
+        <div class="keys-title">Set Up Your Project Brain</div>
+        <div class="keys-subtitle">Personalise every LLM response. 3 steps, no writing required.</div>
+      </div>
+
+      <div class="brain-section">
+        <div class="brain-section-label">Who are you?</div>
+        <div class="brain-option-grid" id="role-options">
+          <button class="brain-option" data-role="product-owner">Product Owner</button>
+          <button class="brain-option" data-role="business-analyst">Business Analyst</button>
+          <button class="brain-option" data-role="scrum-master">Scrum Master</button>
+          <button class="brain-option" data-role="founder">Founder</button>
+          <button class="brain-option" data-role="manager">Manager</button>
+        </div>
+      </div>
+
+      <div class="brain-section">
+        <div class="brain-section-label">Your level?</div>
+        <div class="brain-option-grid" id="level-options">
+          <button class="brain-option" data-level="beginner">Beginner<span>Explain from scratch</span></button>
+          <button class="brain-option" data-level="learning">Learning<span>Skip the basics</span></button>
+          <button class="brain-option" data-level="experienced">Experienced<span>Go deep, no hand-holding</span></button>
+        </div>
+      </div>
+
+      <div class="brain-section">
+        <div class="brain-section-label">Domains you want to explore? (pick any)</div>
+        <div class="brain-option-grid" id="domain-options">
+          <button class="brain-option" data-domain="apis">APIs &amp; Integration</button>
+          <button class="brain-option" data-domain="databases">Databases</button>
+          <button class="brain-option" data-domain="security">Security</button>
+          <button class="brain-option" data-domain="system-design">System Design</button>
+          <button class="brain-option" data-domain="cloud">Cloud &amp; DevOps</button>
+          <button class="brain-option" data-domain="data">Data &amp; Analytics</button>
+          <button class="brain-option" data-domain="agile">Agile &amp; Scrum</button>
+          <button class="brain-option" data-domain="product">Product Strategy</button>
+        </div>
+      </div>
+
+      <button class="btn btn-primary" id="brain-activate" style="align-self:flex-start">Activate Brain &#9889;</button>
+    </div>
+
+    <!-- Profile view (after setup) -->
+    <div id="brain-profile" class="hidden">
+      <div>
+        <div class="keys-title">Your Project Brain &#9889;</div>
+        <div class="keys-subtitle">Injected into every chat request automatically.</div>
+      </div>
+
+      <div class="field">
+        <label>Context wrapper <span id="brain-token-count" class="token-count"></span></label>
+        <textarea id="brain-wrapper-display" rows="4"></textarea>
+        <p class="brain-wrapper-note" style="margin-top:6px;">Edit this to fine-tune how the LLM responds to you. Changes take effect on the next message.</p>
+        <div style="display:flex;gap:8px;margin-top:8px;">
+          <button class="btn btn-primary" id="brain-save-wrapper">Save Changes</button>
+          <button class="btn" id="brain-reset">Reset Profile</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Topics Learned (auto-updated when you save FAQs)</label>
+        <div id="brain-topics-display" class="brain-topics">None yet.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── GitHub Page ────────────────────────────────────────────────────── -->
+<div id="page-github" class="page">
+  <div class="keys-inner">
+    <div>
+      <div class="keys-title">GitHub Integration</div>
+      <div class="keys-subtitle">Auto-publish your knowledge base to GitHub Pages. Your repo is the backend and frontend.</div>
+    </div>
+
+    <!-- Connect view -->
+    <div id="github-connect-view">
+      <div style="display:flex;flex-direction:column;gap:1rem;">
+        <div class="github-step">
+          <div class="github-step-num">1</div>
+          <div class="github-step-body">
+            <div class="github-step-title">Fork the template repo</div>
+            <div class="github-step-desc">A ready-made Jekyll site — fork it once, the app handles the rest.</div>
+            <a href="https://github.com/new/import" target="_blank" rel="noopener" class="btn btn-primary" style="display:inline-flex;margin-top:10px;text-decoration:none;">Fork Template on GitHub &#8599;</a>
+          </div>
+        </div>
+        <div class="github-step">
+          <div class="github-step-num">2</div>
+          <div class="github-step-body">
+            <div class="github-step-title">Create a Personal Access Token</div>
+            <div class="github-step-desc">Needs <code>repo</code> scope. <a href="https://github.com/settings/tokens/new" target="_blank" rel="noopener" style="color:var(--accent)">Create one here &#8599;</a></div>
+          </div>
+        </div>
+        <div class="github-step">
+          <div class="github-step-num">3</div>
+          <div class="github-step-body">
+            <div class="github-step-title">Connect below</div>
+            <div style="display:flex;flex-direction:column;gap:10px;margin-top:12px;">
+              <div class="field">
+                <label>Your forked repo URL</label>
+                <input type="url" id="github-repo-input" placeholder="https://github.com/username/knowledge-base">
+              </div>
+              <div class="field">
+                <label>Personal Access Token</label>
+                <input type="password" id="github-pat-input" placeholder="ghp_…" autocomplete="off">
+              </div>
+              <button class="btn btn-primary" id="github-connect-btn" style="align-self:flex-start">Connect</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Connected view -->
+    <div id="github-connected-view" class="hidden">
+      <div class="github-connected-card">
+        <div class="github-connected-title">&#10003; Connected</div>
+        <div class="github-connected-repo" id="github-repo-display"></div>
+        <div class="github-connected-link">Live site: <a id="github-pages-link" href="#" target="_blank" rel="noopener"></a></div>
+      </div>
+      <button class="btn btn-danger" id="github-disconnect-btn" style="align-self:flex-start">Disconnect</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Keys Page ─────────────────────────────────────────────────────── -->
+<div id="page-keys" class="page">
+  <div class="keys-inner">
+    <div>
+      <div class="keys-title">API Keys &amp; Models</div>
+      <div class="keys-subtitle">Keys are stored only in your browser's localStorage and sent directly to the provider. Nothing is stored server-side.</div>
+    </div>
+    <div class="provider-cards" id="provider-cards"></div>
+  </div>
+</div>
+
+<!-- ── Deep Dive Modal ───────────────────────────────────────────────── -->
+<div id="deepdive-modal" class="modal-backdrop hidden">
+  <div class="modal">
+    <div class="modal-header">
+      <h2>&#128270; Deep Dive — Preview &amp; Save</h2>
+      <button class="btn-icon" id="dd-close" title="Close">&#10005;</button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label for="dd-title-input">Title</label>
+        <input type="text" id="dd-title-input" placeholder="Title…" autocomplete="off">
+      </div>
+      <div class="field" style="flex:1;display:flex;flex-direction:column;gap:6px;">
+        <label for="dd-content-input">Content (Markdown) — edit before saving</label>
+        <textarea id="dd-content-input" placeholder="Content…"></textarea>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn" id="dd-cancel">Cancel</button>
+      <button class="btn btn-primary" id="dd-save">Save Deep Dive</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Export/Import Modal ───────────────────────────────────────────── -->
+<div id="export-modal" class="modal-backdrop hidden">
+  <div class="modal">
+    <div class="modal-header">
+      <h2>&#128427; Export / Import Data</h2>
+      <button class="btn-icon" id="export-close" title="Close">&#10005;</button>
+    </div>
+    <div class="modal-body">
+      <div class="export-options">
+        <h3 style="font-size:0.9rem; margin-bottom:8px;">Select data to export:</h3>
+        <div class="export-option">
+          <input type="checkbox" id="export-brain" checked>
+          <div>
+            <label for="export-brain">Brain Profile</label>
+            <small>Your role, level, domains, and learned topics</small>
+          </div>
+        </div>
+        <div class="export-option">
+          <input type="checkbox" id="export-knowledge" checked>
+          <div>
+            <label for="export-knowledge">Knowledge Base</label>
+            <small>All FAQs and Deep Dives</small>
+          </div>
+        </div>
+        <div class="export-option">
+          <input type="checkbox" id="export-providers" checked>
+          <div>
+            <label for="export-providers">Provider Settings</label>
+            <small>API keys, model selections (will be included in export file)</small>
+          </div>
+        </div>
+        <div class="export-option">
+          <input type="checkbox" id="export-chats" checked>
+          <div>
+            <label for="export-chats">Chat History</label>
+            <small>Recent conversations (last 50 messages)</small>
+          </div>
+        </div>
+      </div>
+      <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:16px;">
+        <button class="btn" id="btn-export-json">Export as JSON</button>
+        <button class="btn" id="btn-export-markdown">Export as Markdown</button>
+      </div>
+      <div style="margin-top:20px; border-top:1px solid var(--border); padding-top:16px;">
+        <h3 style="font-size:0.9rem; margin-bottom:8px;">Import data:</h3>
+        <input type="file" id="import-file" accept=".json,.md" style="margin-bottom:10px;">
+        <button class="btn btn-primary" id="btn-import">Import</button>
+      </div>
+      <div id="import-preview" class="export-preview" style="margin-top:10px; display:none;"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn" id="export-cancel">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Toast container ───────────────────────────────────────────────── -->
+<div id="toast-container"></div>
+
+<script>
+'use strict';
+
+/* ═══════════════════════════════════════════════════════════════════════
+   StorageService - Updated with Sync Queue
+═══════════════════════════════════════════════════════════════════════ */
+const StorageService = {
+  _k: (id) => `llmchat_${id}`,
+
+  getKey(id)         { return localStorage.getItem(this._k(`key_${id}`)) || ''; },
+  setKey(id, v)      { localStorage.setItem(this._k(`key_${id}`), v); },
+  removeKey(id)      { localStorage.removeItem(this._k(`key_${id}`)); },
+
+  getModel(id)       { return localStorage.getItem(this._k(`model_${id}`)) || ''; },
+  setModel(id, v)    { localStorage.setItem(this._k(`model_${id}`), v); },
+
+  getBaseUrl(id)     { return localStorage.getItem(this._k(`url_${id}`)) || ''; },
+  setBaseUrl(id, v)  { localStorage.setItem(this._k(`url_${id}`), v); },
+
+  getActiveProvider()   { return localStorage.getItem(this._k('active')) || ''; },
+  setActiveProvider(id) { localStorage.setItem(this._k('active'), id); },
+
+  getBrain()         { try { return JSON.parse(localStorage.getItem(this._k('brain')) || 'null'); } catch { return null; } },
+  setBrain(b)        { localStorage.setItem(this._k('brain'), JSON.stringify(b)); },
+
+  getGitHub()        { try { return JSON.parse(localStorage.getItem(this._k('github')) || 'null'); } catch { return null; } },
+  setGitHub(g)       { if (g) localStorage.setItem(this._k('github'), JSON.stringify(g)); else localStorage.removeItem(this._k('github')); },
+
+  getKnowledge()     { try { return JSON.parse(localStorage.getItem(this._k('knowledge')) || '[]'); } catch { return []; } },
+  setKnowledge(arr)  { localStorage.setItem(this._k('knowledge'), JSON.stringify(arr)); },
+
+  // New: Sync Queue
+  getSyncQueue()     { try { return JSON.parse(localStorage.getItem(this._k('sync_queue')) || '[]'); } catch { return []; } },
+  setSyncQueue(queue) { localStorage.setItem(this._k('sync_queue'), JSON.stringify(queue)); },
+  
+  addToSyncQueue(item) {
+    const queue = this.getSyncQueue();
+    // Don't add duplicates
+    if (!queue.some(q => q.id === item.id)) {
+      queue.push({
+        ...item,
+        _syncStatus: 'pending',
+        _syncAdded: Date.now()
+      });
+      this.setSyncQueue(queue);
+      SyncService.updateSyncStatus();
+    }
+  },
+  
+  removeFromSyncQueue(id) {
+    const queue = this.getSyncQueue();
+    const filtered = queue.filter(q => q.id !== id);
+    this.setSyncQueue(filtered);
+    SyncService.updateSyncStatus();
+  },
+  
+  markSyncFailed(id, error) {
+    const queue = this.getSyncQueue();
+    const item = queue.find(q => q.id === id);
+    if (item) {
+      item._syncStatus = 'failed';
+      item._syncError = error;
+      item._syncRetryCount = (item._syncRetryCount || 0) + 1;
+      this.setSyncQueue(queue);
+      SyncService.updateSyncStatus();
+    }
+  }
+};
+
+/* ═══════════════════════════════════════════════════════════════════════
+   SyncService - NEW
+═══════════════════════════════════════════════════════════════════════ */
+const SyncService = {
+  isProcessing: false,
+  syncInterval: null,
+  
+  init() {
+    // Check online status periodically
+    window.addEventListener('online', () => {
+      showToast('Back online - syncing changes...', 'success');
+      this.processSyncQueue();
+      this.updateSyncStatus();
+    });
+    
+    window.addEventListener('offline', () => {
+      showToast('You are offline - changes will sync when connection returns', 'warning');
+      this.updateSyncStatus();
+    });
+    
+    // Process queue every 30 seconds when online
+    this.syncInterval = setInterval(() => {
+      if (navigator.onLine && GitHubService.isConnected()) {
+        this.processSyncQueue();
+      }
+    }, 30000);
+    
+    this.updateSyncStatus();
+  },
+  
+  getSyncStatus() {
+    const queue = StorageService.getSyncQueue();
+    if (!navigator.onLine) return 'offline';
+    if (queue.length === 0) return 'synced';
+    if (this.isProcessing) return 'syncing';
+    if (queue.some(q => q._syncStatus === 'failed')) return 'failed';
+    return 'pending';
+  },
+  
+  updateSyncStatus() {
+    const status = this.getSyncStatus();
+    const el = document.getElementById('global-sync-status');
+    if (!el) return;
+    
+    // Remove all status classes
+    el.classList.remove('synced', 'pending', 'syncing', 'failed', 'offline');
+    el.classList.add(status);
+    
+    const dot = el.querySelector('.dot');
+    const text = el.querySelector('.status-text');
+    
+    const statusMap = {
+      synced: { text: 'Synced', title: 'All changes synced to GitHub' },
+      pending: { text: 'Pending', title: 'Changes waiting to sync' },
+      syncing: { text: 'Syncing...', title: 'Syncing to GitHub...' },
+      failed: { text: 'Sync failed', title: 'Some items failed to sync - click to retry' },
+      offline: { text: 'Offline', title: 'Working offline - changes will sync later' }
+    };
+    
+    text.textContent = statusMap[status].text;
+    el.title = statusMap[status].title;
+    
+    // Make clickable to retry
+    el.onclick = () => {
+      if (status === 'failed' || status === 'pending') {
+        this.processSyncQueue();
+      }
+    };
+  },
+  
+  async processSyncQueue() {
+    if (!navigator.onLine) {
+      showToast('Cannot sync while offline', 'warning');
+      return;
+    }
+    
+    if (!GitHubService.isConnected()) {
+      // Not connected — preserve queue for when user connects
+      this.updateSyncStatus();
+      return;
+    }
+
+    if (this.isProcessing) return;
+
+    this.isProcessing = true;
+    this.updateSyncStatus();
+
+    const MAX_RETRIES = 3;
+    const failedItems = [];
+
+    try {
+      const queue = StorageService.getSyncQueue();
+
+      for (const item of queue) {
+        // Drop items that have exceeded retry limit
+        if ((item._syncRetryCount || 0) >= MAX_RETRIES) {
+          StorageService.markSyncFailed(item.id, 'Max retries exceeded');
+          StorageService.removeFromSyncQueue(item.id);
+          failedItems.push(item);
+          continue;
+        }
+
+        try {
+          // Route brain profile to its own sync function
+          const success = item.type === 'brain'
+            ? await GitHubService.syncBrain(item.content)
+            : await GitHubService.syncItem(item);
+
+          if (success) {
+            const knowledge = StorageService.getKnowledge();
+            const idx = knowledge.findIndex(k => k.id === item.id);
+            if (idx >= 0) {
+              knowledge[idx].syncedToGitHub = true;
+              knowledge[idx]._lastSynced = Date.now();
+              StorageService.setKnowledge(knowledge);
+            }
+            StorageService.removeFromSyncQueue(item.id);
+          } else {
+            throw new Error('Sync failed');
+          }
+        } catch (error) {
+          console.error('Sync failed for item:', item.id, error);
+          StorageService.markSyncFailed(item.id, error.message);
+          failedItems.push(item);
+        }
+
+        // Small delay to avoid rate limiting
+        await new Promise(r => setTimeout(r, 500));
+      }
+    } finally {
+      this.isProcessing = false;
+      this.updateSyncStatus();
+    }
+
+    const syncedCount = StorageService.getSyncQueue().length === 0
+      ? (failedItems.length === 0 ? 1 : 0) : 0; // just for toast logic
+    if (failedItems.length > 0) {
+      showToast(`${failedItems.length} item${failedItems.length === 1 ? '' : 's'} failed to sync`, 'error');
+    } else {
+      const remaining = StorageService.getSyncQueue().length;
+      if (remaining === 0) showToast('All changes synced to GitHub!', 'success');
+    }
+    
+    // Refresh knowledge page if open
+    if (document.getElementById('page-knowledge')?.classList.contains('active')) {
+      KnowledgePage.render();
+    }
+  },
+  
+  // Add item to sync queue
+  queueItem(item) {
+    StorageService.addToSyncQueue(item);
+    this.updateSyncStatus();
+    
+    // Try to process immediately if online
+    if (navigator.onLine && GitHubService.isConnected()) {
+      this.processSyncQueue();
+    }
+  }
+};
+
+/* ═══════════════════════════════════════════════════════════════════════
+   RESPONSE_FORMATS — format chips
+═══════════════════════════════════════════════════════════════════════ */
+const RESPONSE_FORMATS = {
+  example: { label: 'Example', prompt: 'Use one real-world example only. No theory.' },
+  summary: { label: 'Summary', prompt: '3-sentence summary only. Be direct.' },
+  howto:   { label: 'How-to',  prompt: 'Step-by-step only. Number each step. Be concise.' },
+  impact:  { label: 'Impact',  prompt: 'Business and product impact only. No technical details.' },
+  full:    { label: 'Full',    prompt: '' },
+};
+
+/* ═══════════════════════════════════════════════════════════════════════
+   BRAIN_WRAPPERS — pre-built, zero API cost
+═══════════════════════════════════════════════════════════════════════ */
+const BRAIN_WRAPPERS = {
+  'product-owner-beginner':
+    'User is a Product Owner with no tech background. Define all technical terms. Use product and business analogies. No assumed tech knowledge.',
+  'product-owner-learning':
+    'User is a Product Owner with basic tech exposure. Skip fundamentals. Focus on product decisions and practical implications.',
+  'product-owner-experienced':
+    'User is a senior Product Owner with solid tech understanding. Be precise, discuss tradeoffs, skip basics entirely.',
+  'business-analyst-beginner':
+    'User is a Business Analyst learning tech concepts. Use process and data flow analogies. Define all technical terms.',
+  'business-analyst-learning':
+    'User is a Business Analyst with some tech knowledge. Focus on data flows, integrations, and requirements.',
+  'business-analyst-experienced':
+    'User is a senior Business Analyst with strong technical background. Focus on edge cases, system design, and data quality.',
+  'scrum-master-beginner':
+    'User is a Scrum Master with no tech background. Use agile and team process analogies. Define all technical terms.',
+  'scrum-master-learning':
+    'User is a Scrum Master with basic tech exposure. Focus on how concepts affect delivery and team velocity.',
+  'scrum-master-experienced':
+    'User is an experienced Scrum Master with technical depth. Discuss engineering practices and delivery patterns directly.',
+  'founder-beginner':
+    'User is a non-technical Founder. Use business, revenue, and user impact analogies. Skip all theory.',
+  'founder-learning':
+    'User is a Founder with growing tech exposure. Focus on build vs buy, scalability, and cost implications.',
+  'founder-experienced':
+    'User is a technical Founder. Peer-level discussion. Focus on architecture decisions and tradeoffs.',
+  'manager-beginner':
+    'User is a Manager with no tech background. Use team, process, and business outcome analogies. No jargon.',
+  'manager-learning':
+    'User is a Manager with some tech exposure. Focus on team impact, delivery risks, and stakeholder communication.',
+  'manager-experienced':
+    'User is an experienced technical Manager. Discuss engineering practices, team structure, and technical strategy.',
+};
+
+/* ═══════════════════════════════════════════════════════════════════════
+   BrainService
+═══════════════════════════════════════════════════════════════════════ */
+const BrainService = {
+  _profile: null,
+
+  load() {
+    this._profile = StorageService.getBrain();
+    return this._profile;
+  },
+
+  save(profile) {
+    this._profile = profile;
+    StorageService.setBrain(profile);
+    // Sync brain profile directly (it uses its own file format, not the knowledge queue)
+    if (profile && GitHubService.isConnected()) {
+      GitHubService.syncBrain(profile);
+    }
+  },
+
+  isSetup() { return !!(this._profile?.setupComplete); },
+
+  getWrapper() {
+    if (!this._profile) return '';
+    const key = `${this._profile.role}-${this._profile.level}`;
+    return this._profile.wrapper || BRAIN_WRAPPERS[key] || '';
+  },
+
+  getSystemPrefix() {
+    const wrapper = this.getWrapper();
+    if (!wrapper) return '';
+    const topics = (this._profile?.topicsLearned || []).slice(-10);
+    let prefix = wrapper;
+    if (topics.length > 0) prefix += ` Previously explored: ${topics.join(', ')}.`;
+    return prefix;
+  },
+
+  getDefaultFormat() {
+    const level = this._profile?.level || 'beginner';
+    if (level === 'experienced') return 'full';
+    if (level === 'learning')    return 'summary';
+    return 'example';
+  },
+
+  addTopic(title) {
+    if (!this._profile) return;
+    const clean = title
+      .replace(/^(what is|how does|how do|what are|explain|tell me about|can you explain)\s+/i, '')
+      .replace(/[?!.]+$/, '')
+      .trim();
+    if (!clean) return;
+    const topics = this._profile.topicsLearned || [];
+    if (!topics.find(t => t.toLowerCase() === clean.toLowerCase())) {
+      topics.push(clean);
+      this._profile.topicsLearned = topics;
+      StorageService.setBrain(this._profile);
+    }
+  },
+
+  detectCategory(title) {
+    const t = title.toLowerCase();
+    if (/api|rest|graphql|webhook|endpoint|oauth|http|integration/.test(t)) return 'apis';
+    if (/database|sql|query|index|schema|table|mongo|postgres/.test(t))     return 'databases';
+    if (/security|encrypt|token|jwt|ssl|tls|xss|injection|auth/.test(t))    return 'security';
+    if (/cloud|aws|azure|gcp|docker|kubernetes|deploy|devops/.test(t))       return 'cloud';
+    if (/agile|scrum|sprint|backlog|story|kanban|velocity/.test(t))          return 'agile';
+    if (/data|analytics|metric|kpi|dashboard|report|bi/.test(t))             return 'data';
+    if (/system|architecture|design|pattern|microservice|scalab/.test(t))    return 'system-design';
+    if (/network|tcp|dns|ip|protocol|packet|bandwidth/.test(t))              return 'networking';
+    if (/product|feature|roadmap|user|persona|requirement|ux/.test(t))       return 'product';
+    return 'general';
+  },
+};
+
+/* ═══════════════════════════════════════════════════════════════════════
+   GitHubService - Enhanced with File Operations
+═══════════════════════════════════════════════════════════════════════ */
+const GitHubService = {
+  _config: null,
+
+  load() { this._config = StorageService.getGitHub(); return this._config; },
+
+  isConnected() { return !!(this._config?.connected && this._config?.pat && this._config?.owner && this._config?.repo); },
+
+  _headers() {
+    return {
+      'Authorization': `Bearer ${this._config.pat}`,
+      'Accept': 'application/vnd.github.v3+json',
+      'Content-Type': 'application/json',
+    };
+  },
+
+  async verify(pat, owner, repo) {
+    try {
+      const r = await fetch(`https://api.github.com/repos/${owner}/${repo}`, {
+        headers: { 'Authorization': `Bearer ${pat}`, 'Accept': 'application/vnd.github.v3+json' },
+      });
+      return r.ok;
+    } catch { return false; }
+  },
+
+  async _getSha(path) {
+    try {
+      const r = await fetch(
+        `https://api.github.com/repos/${this._config.owner}/${this._config.repo}/contents/${path}`,
+        { headers: this._headers() }
+      );
+      if (!r.ok) return null;
+      const d = await r.json();
+      return d.sha || null;
+    } catch { return null; }
+  },
+
+  async putFile(path, content, message) {
+    if (!this.isConnected()) return false;
+    const sha  = await this._getSha(path);
+    const body = {
+      message,
+      content: btoa(unescape(encodeURIComponent(content))),
+      branch: this._config.branch || 'main',
+    };
+    if (sha) body.sha = sha;
+    try {
+      const r = await fetch(
+        `https://api.github.com/repos/${this._config.owner}/${this._config.repo}/contents/${path}`,
+        { method: 'PUT', headers: this._headers(), body: JSON.stringify(body) }
+      );
+      return r.ok;
+    } catch { return false; }
+  },
+
+  // Create folder structure if needed
+  async ensureFolderStructure() {
+    const folders = [
+      '_data',
+      '_knowledge/faq',
+      '_knowledge/deepdive',
+      '_knowledge/drafts',
+      '_knowledge/general'
+    ];
+    
+    for (const folder of folders) {
+      await this.putFile(
+        `${folder}/.gitkeep`,
+        '# This folder is managed by PO Brain\n',
+        `Create ${folder} folder`
+      ).catch(() => {}); // Ignore errors, folder might exist
+    }
+    
+    // Create/update _config.yml
+    const config = `# PO Brain Configuration
+title: PO Brain Knowledge Base
+description: Auto-generated knowledge base from PO Brain
+baseurl: "/${this._config.repo}"
+url: "https://${this._config.owner}.github.io"
+
+# Collections
+collections:
+  knowledge:
+    output: true
+    permalink: /:collection/:path/
+
+defaults:
+  - scope:
+      path: ""
+      type: "knowledge"
+    values:
+      layout: "post"
+  - scope:
+      path: "_knowledge/faq"
+    values:
+      category: "FAQ"
+  - scope:
+      path: "_knowledge/deepdive"
+    values:
+      category: "Deep Dive"
+
+# Build settings
+markdown: kramdown
+theme: minima
+plugins:
+  - jekyll-feed
+`;
+    await this.putFile('_config.yml', config, 'Update Jekyll configuration');
+  },
+
+  async syncItem(item) {
+    if (!this.isConnected()) return false;
+    
+    // Format item as markdown with frontmatter
+    const date = new Date().toISOString().split('T')[0];
+    const slug = KnowledgeService.toSlug(item.title);
+    
+    let frontmatter = `---
+title: "${item.title.replace(/"/g, '\\"')}"
+type: ${item.type}
+created: ${item.createdAt ? new Date(item.createdAt).toISOString() : new Date().toISOString()}
+updated: ${new Date().toISOString()}
+category: ${item.category || 'general'}
+tags: []
+`;
+
+    if (item.provider) frontmatter += `provider: ${item.provider}\n`;
+    if (item.model) frontmatter += `model: ${item.model}\n`;
+    if (item.chatHistory && item.chatHistory.length > 0) {
+      frontmatter += `chat_history: ${JSON.stringify(item.chatHistory)}\n`;
+    }
+    
+    frontmatter += '---\n\n';
+    
+    const content = frontmatter + item.content;
+    
+    // Determine path based on type and sync status
+    const folder = item.type === 'faq' ? 'faq' : (item.type === 'deepdive' ? 'deepdive' : 'general');
+    
+    const path = `_knowledge/${folder}/${date}-${slug}.md`;
+    
+    const success = await this.putFile(
+      path,
+      content,
+      `${item.type === 'faq' ? 'Add FAQ' : 'Add Deep Dive'}: ${item.title}`
+    );
+    
+    if (success) {
+      // Update knowledge index
+      await this.updateKnowledgeIndex(item);
+    }
+    
+    return success;
+  },
+
+  async updateKnowledgeIndex(item) {
+    // Get or create index
+    let index = { version: 1, items: [], lastSync: new Date().toISOString() };
+    try {
+      const r = await fetch(
+        `https://api.github.com/repos/${this._config.owner}/${this._config.repo}/contents/_data/knowledge-index.json`,
+        { headers: this._headers() }
+      );
+      if (r.ok) {
+        const data = await r.json();
+        const content = atob(data.content);
+        index = JSON.parse(content);
+      }
+    } catch {}
+    
+    // Update or add item in index
+    const existing = index.items.findIndex(i => i.id === item.id);
+    const indexItem = {
+      id: item.id,
+      title: item.title,
+      type: item.type,
+      category: item.category,
+      created: item.createdAt,
+      updated: Date.now(),
+      synced: true
+    };
+    
+    if (existing >= 0) {
+      index.items[existing] = { ...index.items[existing], ...indexItem };
+    } else {
+      index.items.push(indexItem);
+    }
+    
+    // Save updated index
+    await this.putFile(
+      '_data/knowledge-index.json',
+      JSON.stringify(index, null, 2),
+      'Update knowledge index'
+    );
+  },
+
+  async syncBrain(profile) {
+    if (!this.isConnected()) return false;
+    
+    const content = `# PO Brain Profile
+role: ${profile.role}
+level: ${profile.level}
+domains: ${JSON.stringify(profile.domains || [])}
+topics_learned: ${JSON.stringify(profile.topicsLearned || [])}
+updated: ${new Date().toISOString()}
+`;
+    
+    return this.putFile('_data/brain.yml', content, 'Update brain profile');
+  },
+};
+
+/* ═══════════════════════════════════════════════════════════════════════
+   KnowledgeService - Enhanced with Export/Import
+═══════════════════════════════════════════════════════════════════════ */
+const KnowledgeService = {
+  list() {
+    return StorageService.getKnowledge().sort((a, b) => b.createdAt - a.createdAt);
+  },
+
+  save(item) {
+    const all = StorageService.getKnowledge();
+    const idx = all.findIndex(a => a.id === item.id);
+    if (idx >= 0) all[idx] = item; else all.push(item);
+    StorageService.setKnowledge(all);
+    
+    // Queue for GitHub sync if connected
+    if (GitHubService.isConnected()) {
+      SyncService.queueItem(item);
+    }
+  },
+
+  delete(id) { 
+    StorageService.setKnowledge(StorageService.getKnowledge().filter(a => a.id !== id));
+    // Remove from sync queue
+    StorageService.removeFromSyncQueue(id);
+  },
+
+  search(query) {
+    if (!query) return this.list();
+    const q = query.toLowerCase();
+    return this.list().filter(item => 
+      item.title.toLowerCase().includes(q) || 
+      item.content.toLowerCase().includes(q) ||
+      (item.category && item.category.toLowerCase().includes(q))
+    );
+  },
+
+  buildFaq(messages) {
+    const pairs = [];
+    for (let i = 0; i < messages.length; i++) {
+      if (messages[i].role === 'user' && messages[i + 1]?.role === 'assistant') {
+        pairs.push({ q: messages[i].content, a: messages[i + 1].content });
+      }
+    }
+    return pairs.map(p => `## ${p.q.trim()}\n\n${p.a.trim()}`).join('\n\n---\n\n');
+  },
+
+  buildDeepDive(messages) {
+    return messages
+      .filter(m => m.role === 'assistant')
+      .map(m => m.content.trim())
+      .join('\n\n---\n\n');
+  },
+
+  titleFromMessages(messages) {
+    const first = messages.find(m => m.role === 'user');
+    if (!first) return 'Untitled';
+    return first.content
+      .replace(/^(can you |please |could you |what is |how does |how do |tell me about |explain |what are |give me )/i, '')
+      .replace(/[?!.]+$/, '')
+      .trim()
+      .split(' ')
+      .slice(0, 8)
+      .map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+      .join(' ');
+  },
+
+  toSlug(title) {
+    return title.toLowerCase()
+      .replace(/[^a-z0-9\s-]/g, '')
+      .replace(/\s+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 60) || 'note';
+  },
+
+  toMarkdown(item) {
+    const escaped = item.title.replace(/"/g, '\\"');
+    const fm = `---\ntitle: "${escaped}"\ndate: ${item.date}\nslug: ${item.slug}\ncategory: ${item.category}\ntype: ${item.type}\nlayout: post\n---\n\n`;
+    return fm + item.content;
+  },
+
+  // Export all data as JSON
+  exportData(options = { brain: true, knowledge: true, providers: true, chats: true }) {
+    const exportObj = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      data: {}
+    };
+    
+    if (options.brain) {
+      exportObj.data.brain = StorageService.getBrain();
+    }
+    
+    if (options.knowledge) {
+      exportObj.data.knowledge = StorageService.getKnowledge();
+    }
+    
+    if (options.providers) {
+      exportObj.data.providers = {};
+      ProviderRegistry.list().forEach(p => {
+        exportObj.data.providers[p.id] = {
+          key: StorageService.getKey(p.id),
+          model: StorageService.getModel(p.id),
+          url: StorageService.getBaseUrl(p.id)
+        };
+      });
+      exportObj.data.activeProvider = StorageService.getActiveProvider();
+    }
+    
+    if (options.chats) {
+      exportObj.data.chatHistory = ChatService.messages.slice(-50); // Last 50 messages
+    }
+    
+    return exportObj;
+  },
+
+  // Import data from JSON
+  importData(json, options = { merge: true }) {
+    try {
+      const data = typeof json === 'string' ? JSON.parse(json) : json;
+      
+      if (data.version !== 1) {
+        throw new Error('Unsupported export version');
+      }
+      
+      if (data.data.brain) {
+        const currentBrain = StorageService.getBrain();
+        if (options.merge && currentBrain) {
+          // Merge topics
+          const topics = new Set([
+            ...(currentBrain.topicsLearned || []),
+            ...(data.data.brain.topicsLearned || [])
+          ]);
+          data.data.brain.topicsLearned = Array.from(topics);
+        }
+        StorageService.setBrain(data.data.brain);
+      }
+      
+      if (data.data.knowledge) {
+        const currentKnowledge = StorageService.getKnowledge();
+        if (options.merge) {
+          // Merge by ID, keep latest
+          const merged = [...currentKnowledge];
+          data.data.knowledge.forEach(newItem => {
+            const idx = merged.findIndex(i => i.id === newItem.id);
+            if (idx >= 0) {
+              // Use newer version
+              if (newItem.createdAt > merged[idx].createdAt) {
+                merged[idx] = newItem;
+              }
+            } else {
+              merged.push(newItem);
+            }
+          });
+          StorageService.setKnowledge(merged);
+        } else {
+          StorageService.setKnowledge(data.data.knowledge);
+        }
+      }
+      
+      if (data.data.providers) {
+        Object.entries(data.data.providers).forEach(([id, config]) => {
+          if (config.key) StorageService.setKey(id, config.key);
+          if (config.model) StorageService.setModel(id, config.model);
+          if (config.url) StorageService.setBaseUrl(id, config.url);
+        });
+        if (data.data.activeProvider) {
+          StorageService.setActiveProvider(data.data.activeProvider);
+        }
+      }
+      
+      if (data.data.chatHistory && options.merge) {
+        ChatService.messages = data.data.chatHistory;
+      }
+      
+      return { success: true, message: 'Import successful' };
+    } catch (e) {
+      return { success: false, message: e.message };
+    }
+  },
+
+  // Export as Markdown (single file or multiple)
+  exportAsMarkdown() {
+    const items = this.list();
+    return items.map(item => this.toMarkdown(item)).join('\n\n---\n\n');
+  }
+};
+
+/* ═══════════════════════════════════════════════════════════════════════
+   ProviderRegistry (Updated Anthropic models)
+═══════════════════════════════════════════════════════════════════════ */
+const ProviderRegistry = {
+  providers: {
+    openai: {
+      id: 'openai', name: 'OpenAI', icon: '🤖', iconBg: '#10a37f22',
+      description: 'GPT-4o, GPT-4 Turbo, GPT-3.5 Turbo', defaultModel: 'gpt-4o',
+      models: ['gpt-4o','gpt-4o-mini','gpt-4-turbo','gpt-4','gpt-3.5-turbo'], hasBaseUrl: false,
+      getEndpoint()       { return 'https://api.openai.com/v1/chat/completions'; },
+      getHeaders(key)     { return { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' }; },
+      buildBody(messages, model) { return JSON.stringify({ model, messages, stream: true }); },
+      parseChunk(data) {
+        if (data === '[DONE]') return null;
+        try { return JSON.parse(data).choices?.[0]?.delta?.content ?? null; } catch { return null; }
+      },
+    },
+
+    anthropic: {
+      id: 'anthropic', name: 'Anthropic (Claude)', icon: '⚡', iconBg: '#c9622622',
+      description: 'Claude 3 Opus, Sonnet, Haiku', defaultModel: 'claude-3-sonnet-20240229',
+      models: [
+        'claude-3-opus-20240229',
+        'claude-3-sonnet-20240229', 
+        'claude-3-haiku-20240307',
+        'claude-3-5-sonnet-20241022',
+        'claude-3-5-haiku-20241022'
+      ],
+      hasBaseUrl: false,
+      getEndpoint() { return 'https://api.anthropic.com/v1/messages'; },
+      getHeaders(key) {
+        return { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-calls': 'true', 'Content-Type': 'application/json' };
+      },
+      buildBody(messages, model) {
+        const sys  = messages.find(m => m.role === 'system');
+        const msgs = messages.filter(m => m.role !== 'system').map(m => ({ role: m.role, content: m.content }));
+        const body = { model, max_tokens: 8192, messages: msgs, stream: true };
+        if (sys) body.system = sys.content;
+        return JSON.stringify(body);
+      },
+      parseChunk(data) {
+        if (!data || data === '[DONE]') return null;
+        try { const j = JSON.parse(data); return j.type === 'content_block_delta' ? j.delta?.text ?? null : null; } catch { return null; }
+      },
+    },
+
+    gemini: {
+      id: 'gemini', name: 'Google Gemini', icon: '✦', iconBg: '#4285f422',
+      description: 'Gemini 2.0 Flash, Gemini 1.5 Pro', defaultModel: 'gemini-2.0-flash',
+      models: ['gemini-2.0-flash','gemini-2.0-flash-lite','gemini-1.5-pro','gemini-1.5-flash'],
+      hasBaseUrl: false,
+      getEndpoint(key, model) { return `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?key=${key}&alt=sse`; },
+      getHeaders() { return { 'Content-Type': 'application/json' }; },
+      buildBody(messages, model) {
+        const sysMsg = messages.find(m => m.role === 'system');
+        const body = { contents: [] };
+        if (sysMsg) body.system_instruction = { parts: [{ text: sysMsg.content }] };
+        messages.filter(m => m.role !== 'system').forEach(m => {
+          body.contents.push({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] });
+        });
+        return JSON.stringify(body);
+      },
+      parseChunk(data) {
+        if (!data) return null;
+        try { return JSON.parse(data).candidates?.[0]?.content?.parts?.[0]?.text ?? null; } catch { return null; }
+      },
+    },
+
+    openrouter: {
+      id: 'openrouter', name: 'OpenRouter', icon: '🔀', iconBg: '#6366f122',
+      description: 'Access 200+ models via one API key',
+      models: [
+        'openrouter/free','stepfun/step-3.5-flash:free','nvidia/nemotron-3-nano-30b-a3b:free',
+        'arcee-ai/trinity-large-preview:free','arcee-ai/trinity-mini:free',
+        'upstage/solar-pro-3:free','liquid/lfm-2.5-1.2b-instruct:free',
+        'openai/gpt-4o-mini','openai/gpt-4o','anthropic/claude-3-sonnet-20240229','google/gemini-2.0-flash-001',
+      ],
+      defaultModel: 'openrouter/free', hasBaseUrl: false,
+      getEndpoint() { return 'https://openrouter.ai/api/v1/chat/completions'; },
+      getHeaders(key) {
+        return { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json', 'HTTP-Referer': window.location.href, 'X-Title': 'PO Brain' };
+      },
+      buildBody(messages, model) { return JSON.stringify({ model, messages, stream: true }); },
+      parseChunk(data) {
+        if (data === '[DONE]') return null;
+        try { return JSON.parse(data).choices?.[0]?.delta?.content ?? null; } catch { return null; }
+      },
+    },
+
+    custom: {
+      id: 'custom', name: 'Custom (OpenAI-compat)', icon: '⚙', iconBg: '#88888822',
+      description: 'Any OpenAI-compatible endpoint', defaultModel: 'local-model', models: [], hasBaseUrl: true,
+      getEndpoint(key, model, baseUrl) { return `${baseUrl.replace(/\/$/, '')}/v1/chat/completions`; },
+      getHeaders(key) { const h = { 'Content-Type': 'application/json' }; if (key) h['Authorization'] = `Bearer ${key}`; return h; },
+      buildBody(messages, model) { return JSON.stringify({ model, messages, stream: true }); },
+      parseChunk(data) {
+        if (data === '[DONE]') return null;
+        try { return JSON.parse(data).choices?.[0]?.delta?.content ?? null; } catch { return null; }
+      },
+    },
+  },
+  get(id)  { return this.providers[id] || null; },
+  list()   { return Object.values(this.providers); },
+};
+
+/* ═══════════════════════════════════════════════════════════════════════
+   MessageRenderer - Improved Link Regex
+═══════════════════════════════════════════════════════════════════════ */
+const MessageRenderer = {
+  escape(str) {
+    return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+  },
+
+  renderMarkdown(raw) {
+    let html = '';
+    const lines = raw.split('\n');
+    let i = 0;
+    let inList = null;
+    const flushList = () => { if (inList) { html += `</${inList}>`; inList = null; } };
+    const inlineFormat = (text) => {
+      let s = this.escape(text);
+      s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+      s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/__([^_]+)__/g, '<strong>$1</strong>');
+      s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>').replace(/_([^_]+)_/g, '<em>$1</em>');
+      // Improved link regex that handles parentheses in URLs
+      s = s.replace(/\[([^\]]+)\]\(((?:[^)(]+|\((?:[^)(]+|\([^)(]*\))*\))+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+      return s;
+    };
+    while (i < lines.length) {
+      const line = lines[i];
+      if (/^```/.test(line)) {
+        flushList();
+        const lang = line.slice(3).trim();
+        const codeLines = [];
+        i++;
+        while (i < lines.length && !/^```/.test(lines[i])) { codeLines.push(this.escape(lines[i])); i++; }
+        html += `<pre><code${lang ? ` class="language-${this.escape(lang)}"` : ''}>${codeLines.join('\n')}</code></pre>`;
+        i++; continue;
+      }
+      const hMatch = line.match(/^(#{1,3})\s+(.+)/);
+      if (hMatch) { flushList(); const lv = hMatch[1].length; html += `<h${lv}>${inlineFormat(hMatch[2])}</h${lv}>`; i++; continue; }
+      if (/^---+$|^\*\*\*+$/.test(line.trim())) { flushList(); html += '<hr>'; i++; continue; }
+      if (line.startsWith('> ')) { flushList(); html += `<blockquote>${inlineFormat(line.slice(2))}</blockquote>`; i++; continue; }
+      const ulMatch = line.match(/^[-*+]\s+(.+)/);
+      if (ulMatch) { if (inList !== 'ul') { flushList(); html += '<ul>'; inList = 'ul'; } html += `<li>${inlineFormat(ulMatch[1])}</li>`; i++; continue; }
+      const olMatch = line.match(/^\d+\.\s+(.+)/);
+      if (olMatch) { if (inList !== 'ol') { flushList(); html += '<ol>'; inList = 'ol'; } html += `<li>${inlineFormat(olMatch[1])}</li>`; i++; continue; }
+      if (line.trim() === '') { flushList(); i++; continue; }
+      flushList(); html += `<p>${inlineFormat(line)}</p>`; i++;
+    }
+    flushList();
+    return html;
+  },
+
+  createMessageNode(role, htmlContent, providerLabel) {
+    const isUser = role === 'user', isError = role === 'error';
+    const el = document.createElement('div');
+    el.className = `message ${role}`;
+    const avatarText = isUser ? 'You' : (isError ? '!' : (providerLabel || 'AI').slice(0,2).toUpperCase());
+    el.innerHTML = `
+      <div class="avatar ${isUser ? 'user-avatar' : 'ai-avatar'}">${this.escape(avatarText)}</div>
+      <div class="message-body">
+        <div class="message-meta"><span>${isUser ? 'You' : (isError ? 'Error' : (providerLabel || 'Assistant'))}</span></div>
+        <div class="message-content">${htmlContent}</div>
+      </div>`;
+    return el;
+  },
+
+  createStreamingNode(providerLabel) {
+    const cursor    = document.createElement('span');
+    cursor.className = 'cursor';
+    const contentEl = document.createElement('div');
+    contentEl.className = 'message-content';
+    contentEl.appendChild(cursor);
+    const el     = document.createElement('div');
+    el.className = 'message assistant';
+    const avatar = document.createElement('div');
+    avatar.className = 'avatar ai-avatar';
+    avatar.textContent = (providerLabel || 'AI').slice(0,2).toUpperCase();
+    const body = document.createElement('div');
+    body.className = 'message-body';
+    const meta = document.createElement('div');
+    meta.className = 'message-meta';
+    meta.innerHTML = `<span>${this.escape(providerLabel || 'Assistant')}</span>`;
+    body.appendChild(meta); body.appendChild(contentEl);
+    el.appendChild(avatar); el.appendChild(body);
+    return { node: el, contentEl, cursor };
+  },
+};
+
+/* ═══════════════════════════════════════════════════════════════════════
+   DeepDiveModal — client-side only, no API call
+═══════════════════════════════════════════════════════════════════════ */
+const DeepDiveModal = {
+  init() {
+    this.$backdrop     = document.getElementById('deepdive-modal');
+    this.$titleInput   = document.getElementById('dd-title-input');
+    this.$contentInput = document.getElementById('dd-content-input');
+    this.$closeBtn     = document.getElementById('dd-close');
+    this.$cancelBtn    = document.getElementById('dd-cancel');
+    this.$saveBtn      = document.getElementById('dd-save');
+    this.$closeBtn.addEventListener('click',  () => this.hide());
+    this.$cancelBtn.addEventListener('click', () => this.hide());
+    this.$saveBtn.addEventListener('click',   () => this.save());
+    this.$backdrop.addEventListener('click',  e => { if (e.target === this.$backdrop) this.hide(); });
+  },
+
+  show(messages) {
+    this.$titleInput.value   = KnowledgeService.titleFromMessages(messages);
+    this.$contentInput.value = KnowledgeService.buildDeepDive(messages);
+    this.$backdrop.classList.remove('hidden');
+  },
+
+  hide() { this.$backdrop.classList.add('hidden'); },
+
+  save() {
+    const title   = this.$titleInput.value.trim() || 'Deep Dive';
+    const content = this.$contentInput.value.trim();
+    if (!content) { showToast('No content to save.', 'error'); return; }
+    const now      = new Date();
+    const date     = now.toISOString().slice(0, 10);
+    const slug     = KnowledgeService.toSlug(title);
+    const category = BrainService.detectCategory(title);
+    const activeId = StorageService.getActiveProvider();
+    const item = {
+      id: `kn_${Date.now()}`, type: 'deepdive',
+      title, slug, date, category, content,
+      provider: ProviderRegistry.get(activeId)?.name || activeId,
+      model:    StorageService.getModel(activeId) || '',
+      chatHistory: [], syncedToGitHub: false, createdAt: now.getTime(),
+    };
+    BrainService.addTopic(title);
+    KnowledgeService.save(item);
+    KnowledgePage.render();
+    this.hide();
+    showToast('Deep Dive saved!', 'success');
+  },
+};
+
+/* ═══════════════════════════════════════════════════════════════════════
+   InlineChatPanel - Fixed Panel Management
+═══════════════════════════════════════════════════════════════════════ */
+const InlineChatPanel = {
+  _activeId: null,
+  _panels: {},
+
+  create(item) {
+    // Close existing panel if it exists
+    if (this._panels[item.id]) {
+      this.close(item.id);
+    }
+    
+    const panel = document.createElement('div');
+    panel.className = 'inline-chat-panel hidden';
+    panel.dataset.itemId = item.id;
+    panel.innerHTML = `
+      <div class="inline-chat-messages" id="icm-${item.id}"></div>
+      <div class="inline-chat-input-row">
+        <input class="inline-chat-input" type="text" placeholder="Ask a follow-up…" autocomplete="off">
+        <button class="inline-chat-send">&#9650;</button>
+      </div>`;
+
+    const input   = panel.querySelector('.inline-chat-input');
+    const sendBtn = panel.querySelector('.inline-chat-send');
+    const doSend  = () => this.send(item.id, panel);
+    sendBtn.addEventListener('click', doSend);
+    input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); doSend(); } });
+
+    this._panels[item.id] = {
+      el: panel,
+      messages: [...(item.chatHistory || [])],
+      abortCtrl: null,
+    };
+
+    // Restore prior history
+    const msgsEl = panel.querySelector(`#icm-${item.id}`);
+    (item.chatHistory || []).forEach(m => this._append(msgsEl, m.role, m.content));
+
+    return panel;
+  },
+
+  toggle(id) {
+    if (this._activeId === id) { this.close(id); return; }
+    if (this._activeId) this.close(this._activeId);
+    this.open(id);
+  },
+
+  open(id) {
+    const p = this._panels[id];
+    if (!p) return;
+    p.el.classList.remove('hidden');
+    this._activeId = id;
+    p.el.querySelector('.inline-chat-input')?.focus();
+  },
+
+  close(id) {
+    const p = this._panels[id];
+    if (!p) return;
+    if (p.abortCtrl) { p.abortCtrl.abort(); p.abortCtrl = null; }
+    p.el.classList.add('hidden');
+    if (this._activeId === id) this._activeId = null;
+  },
+
+  // Clean up panels for deleted items
+  cleanup(items) {
+    const existingIds = new Set(items.map(i => i.id));
+    
+    Object.keys(this._panels).forEach(id => {
+      if (!existingIds.has(id)) {
+        // Close and remove panel for deleted item
+        if (this._panels[id].abortCtrl) {
+          this._panels[id].abortCtrl.abort();
+        }
+        delete this._panels[id];
+      }
+    });
+    
+    // Reset active ID if it was deleted
+    if (this._activeId && !existingIds.has(this._activeId)) {
+      this._activeId = null;
+    }
+  },
+
+  _append(msgsEl, role, content) {
+    const div = document.createElement('div');
+    div.className = `inline-msg inline-msg-${role}`;
+    div.textContent = content;
+    msgsEl.appendChild(div);
+    msgsEl.scrollTop = msgsEl.scrollHeight;
+    return div;
+  },
+
+  async send(itemId, panel) {
+    const p = this._panels[itemId];
+    if (!p) return;
+    const input = panel.querySelector('.inline-chat-input');
+    const text  = input.value.trim();
+    if (!text) return;
+    const msgsEl = panel.querySelector(`#icm-${itemId}`);
+    input.value = ''; input.disabled = true;
+    const sendBtn = panel.querySelector('.inline-chat-send');
+    sendBtn.disabled = true;
+
+    this._append(msgsEl, 'user', text);
+
+    const activeId = StorageService.getActiveProvider();
+    const provider = ProviderRegistry.get(activeId);
+    if (!provider) {
+      this._append(msgsEl, 'error', 'No active provider configured.');
+      input.disabled = false; sendBtn.disabled = false;
+      return;
+    }
+
+    const key     = StorageService.getKey(activeId);
+    const model   = StorageService.getModel(activeId) || provider.defaultModel;
+    const baseUrl = StorageService.getBaseUrl(activeId);
+
+    // Article content as system context (capped at ~600 tokens ≈ 2400 chars)
+    const items   = KnowledgeService.list();
+    const item    = items.find(i => i.id === itemId);
+    const context = item ? item.content.slice(0, 2400) : '';
+    const sysMsg  = { role: 'system', content: `Context from saved knowledge:\n\n${context}\n\nAnswer follow-up questions based on this. Be concise.` };
+
+    // Rolling 4-exchange window (8 messages)
+    const history     = p.messages.slice(-8);
+    const allMessages = [sysMsg, ...history, { role: 'user', content: text }];
+
+    const endpoint = provider.getEndpoint(key, model, baseUrl);
+    const headers  = provider.getHeaders(key, baseUrl);
+    const body     = provider.buildBody(allMessages, model);
+
+    p.abortCtrl = new AbortController();
+    const streamDiv = this._append(msgsEl, 'assistant', '');
+    let accumulated = '';
+
+    try {
+      const response = await fetch(endpoint, { method: 'POST', headers, body, signal: p.abortCtrl.signal });
+      if (!response.ok) {
+        let err = `${response.status} ${response.statusText}`;
+        try { const ej = await response.json(); err = ej?.error?.message || err; } catch {}
+        throw new Error(err);
+      }
+      const reader  = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer    = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n'); buffer = lines.pop();
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed || trimmed === ':') continue;
+          const m = trimmed.match(/^data:\s*(.*)/);
+          if (!m) continue;
+          const delta = provider.parseChunk(m[1].trim());
+          if (delta) { accumulated += delta; streamDiv.textContent = accumulated; msgsEl.scrollTop = msgsEl.scrollHeight; }
+        }
+      }
+    } catch (err) {
+      if (err.name !== 'AbortError') streamDiv.textContent = `Error: ${err.message}`;
+    }
+
+    if (accumulated) {
+      p.messages.push({ role: 'user', content: text });
+      p.messages.push({ role: 'assistant', content: accumulated });
+      // Persist chat history back
+      const all = StorageService.getKnowledge();
+      const idx = all.findIndex(i => i.id === itemId);
+      if (idx >= 0) { all[idx].chatHistory = p.messages; StorageService.setKnowledge(all); }
+    }
+
+    input.disabled = false; sendBtn.disabled = false; input.focus();
+    p.abortCtrl = null;
+  },
+};
+
+/* ═══════════════════════════════════════════════════════════════════════
+   ChatService
+═══════════════════════════════════════════════════════════════════════ */
+const ChatService = {
+  messages: [],
+  abortCtrl: null,
+
+  reset() { this.messages = []; },
+
+  async send(userText, formatPrompt, provider, key, model, baseUrl, onChunk, onDone, onError) {
+    // Store clean user text in history
+    this.messages.push({ role: 'user', content: userText });
+
+    // Build messages for API: Brain prefix + history (with format appended to last user msg)
+    const brainPrefix = BrainService.getSystemPrefix();
+    let apiMessages   = brainPrefix
+      ? [{ role: 'system', content: brainPrefix }, ...this.messages]
+      : [...this.messages];
+
+    // Append format instruction to last user message — API only, not stored
+    if (formatPrompt) {
+      const last = apiMessages[apiMessages.length - 1];
+      if (last.role === 'user') {
+        apiMessages = [
+          ...apiMessages.slice(0, -1),
+          { ...last, content: `${last.content}\n\n${formatPrompt}` },
+        ];
+      }
+    }
+
+    const endpoint = provider.getEndpoint(key, model, baseUrl);
+    const headers  = provider.getHeaders(key, baseUrl);
+    const body     = provider.buildBody(apiMessages, model);
+
+    this.abortCtrl = new AbortController();
+    let response;
+    try {
+      response = await fetch(endpoint, { method: 'POST', headers, body, signal: this.abortCtrl.signal });
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+      this.messages.pop();
+      onError(err.message || 'Network error'); return;
+    }
+
+    if (!response.ok) {
+      this.messages.pop();
+      let errText = `${response.status} ${response.statusText}`;
+      try { const ej = await response.json(); errText = ej?.error?.message || ej?.message || errText; } catch {}
+      onError(errText); return;
+    }
+
+    const reader  = response.body.getReader();
+    const decoder = new TextDecoder();
+    let accumulated = '', buffer = '';
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n'); buffer = lines.pop();
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed || trimmed === ':') continue;
+          const m = trimmed.match(/^data:\s*(.*)/);
+          if (!m) continue;
+          const delta = provider.parseChunk(m[1].trim());
+          if (delta) { accumulated += delta; onChunk(delta, accumulated); }
+        }
+      }
+      if (buffer.trim()) {
+        const m = buffer.trim().match(/^data:\s*(.*)/);
+        if (m) { const delta = provider.parseChunk(m[1].trim()); if (delta) { accumulated += delta; onChunk(delta, accumulated); } }
+      }
+    } catch (err) {
+      if (err.name === 'AbortError') {
+        if (accumulated) this.messages.push({ role: 'assistant', content: accumulated });
+        onDone(accumulated || null); // null = intentional stop with no content
+        return;
+      }
+      onError(err.message); return;
+    }
+
+    if (accumulated) this.messages.push({ role: 'assistant', content: accumulated });
+    onDone(accumulated);
+  },
+
+  abort() { if (this.abortCtrl) { this.abortCtrl.abort(); this.abortCtrl = null; } },
+};
+
+/* ═══════════════════════════════════════════════════════════════════════
+   Toast
+═══════════════════════════════════════════════════════════════════════ */
+function showToast(msg, type = 'info') {
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = msg;
+  document.getElementById('toast-container').appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   ChatPage
+═══════════════════════════════════════════════════════════════════════ */
+const ChatPage = {
+  isStreaming: false,
+  currentStreamNode: null,
+  selectedFormat: 'example',
+
+  init() {
+    this.$messages  = document.getElementById('messages');
+    this.$empty     = document.getElementById('empty-state');
+    this.$input     = document.getElementById('chat-input');
+    this.$sendBtn   = document.getElementById('btn-send');
+    this.$badge     = document.getElementById('badge-text');
+    this.$clearBtn  = document.getElementById('btn-clear-chat');
+    this.$saveFaq   = document.getElementById('btn-save-faq');
+    this.$deepDive  = document.getElementById('btn-deep-dive');
+    this.$formatChips = document.querySelectorAll('.format-chip');
+
+    this.$input.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.submit(); }
+    });
+    this.$input.addEventListener('input',  () => this.autoGrow());
+    this.$sendBtn.addEventListener('click', () => this.isStreaming ? ChatService.abort() : this.submit());
+    this.$clearBtn.addEventListener('click', () => this.clearChat());
+    this.$saveFaq.addEventListener('click',  () => this.saveFaq());
+    this.$deepDive.addEventListener('click', () => this.showDeepDive());
+
+    this.$formatChips.forEach(btn => {
+      btn.addEventListener('click', () => {
+        this.selectedFormat = btn.dataset.format;
+        this._syncFormatChips();
+      });
+    });
+  },
+
+  _syncFormatChips() {
+    this.$formatChips.forEach(b => b.classList.toggle('active', b.dataset.format === this.selectedFormat));
+  },
+
+  _setActionBtns(hasMessages) {
+    this.$saveFaq.disabled  = !hasMessages;
+    this.$deepDive.disabled = !hasMessages;
+  },
+
+  autoGrow() {
+    const el = this.$input;
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, 200) + 'px';
+  },
+
+  updateBadge() {
+    const activeId = StorageService.getActiveProvider();
+    const provider = ProviderRegistry.get(activeId);
+    if (provider) {
+      const model = StorageService.getModel(activeId) || provider.defaultModel;
+      this.$badge.textContent = `${provider.name} · ${model}`;
+    } else {
+      this.$badge.textContent = 'None — configure API Keys';
+    }
+    // Set default format from Brain
+    this.selectedFormat = BrainService.getDefaultFormat();
+    this._syncFormatChips();
+  },
+
+  clearChat() {
+    ChatService.reset();
+    this.$messages.querySelectorAll('.message').forEach(m => m.remove());
+    this.$empty.style.display = '';
+    this._setActionBtns(false);
+  },
+
+  appendUserMessage(text) {
+    this.$empty.style.display = 'none';
+    const node = MessageRenderer.createMessageNode('user', MessageRenderer.renderMarkdown(text));
+    this.$messages.appendChild(node);
+    this.scrollBottom();
+  },
+
+  startStreamingMessage(providerLabel) {
+    const { node, contentEl, cursor } = MessageRenderer.createStreamingNode(providerLabel);
+    this.$messages.appendChild(node);
+    this.currentStreamNode = { contentEl, cursor, rawText: '' };
+    this.scrollBottom();
+    return this.currentStreamNode;
+  },
+
+  updateStreamingMessage(delta, accumulated) {
+    if (!this.currentStreamNode) return;
+    const { contentEl, cursor } = this.currentStreamNode;
+    this.currentStreamNode.rawText = accumulated;
+    contentEl.innerHTML = MessageRenderer.renderMarkdown(accumulated);
+    contentEl.appendChild(cursor);
+    this.scrollBottom();
+  },
+
+  finalizeStreamingMessage() {
+    if (!this.currentStreamNode) return;
+    this.currentStreamNode.cursor.remove();
+    this.currentStreamNode = null;
+  },
+
+  appendErrorMessage(errText) {
+    this.$empty.style.display = 'none';
+    const node = MessageRenderer.createMessageNode('error', `<p>${MessageRenderer.escape(errText)}</p>`);
+    this.$messages.appendChild(node);
+    this.scrollBottom();
+  },
+
+  scrollBottom() { this.$messages.scrollTop = this.$messages.scrollHeight; },
+
+  setStreaming(val) {
+    this.isStreaming = val;
+    this.$sendBtn.disabled = false;
+    this.$input.disabled   = val;
+    this.$sendBtn.innerHTML = val ? '&#9632;' : '&#9650;';
+    this.$sendBtn.title     = val ? 'Stop' : 'Send message';
+    if (!val) { this.$input.focus(); }
+  },
+
+  saveFaq() {
+    if (ChatService.messages.length === 0) { showToast('No conversation to save.', 'error'); return; }
+    const messages = ChatService.messages;
+    const title    = KnowledgeService.titleFromMessages(messages);
+    const content  = KnowledgeService.buildFaq(messages);
+    if (!content) { showToast('No complete Q&A pairs yet — wait for a response first.', 'error'); return; }
+    const category = BrainService.detectCategory(title);
+    const now      = new Date();
+    const date     = now.toISOString().slice(0, 10);
+    const slug     = KnowledgeService.toSlug(title);
+    const activeId = StorageService.getActiveProvider();
+    const item = {
+      id: `kn_${Date.now()}`, type: 'faq',
+      title, slug, date, category, content,
+      provider: ProviderRegistry.get(activeId)?.name || activeId,
+      model:    StorageService.getModel(activeId) || '',
+      chatHistory: [], syncedToGitHub: false, createdAt: now.getTime(),
+    };
+    BrainService.addTopic(title);
+    KnowledgeService.save(item);
+    showToast(`Saved as FAQ: "${title}"`, 'success');
+  },
+
+  showDeepDive() {
+    if (ChatService.messages.length === 0) { showToast('No conversation to save.', 'error'); return; }
+    DeepDiveModal.show(ChatService.messages);
+  },
+
+  async submit() {
+    if (this.isStreaming) return;
+    const text = this.$input.value.trim();
+    if (!text) return;
+
+    // Validate message length (prevent huge messages)
+    if (text.length > 10000) {
+      showToast('Message too long (max 10,000 characters)', 'error');
+      return;
+    }
+
+    const activeId = StorageService.getActiveProvider();
+    const provider = ProviderRegistry.get(activeId);
+    if (!provider) { showToast('No active provider. Go to API Keys to configure one.', 'error'); return; }
+
+    const key = StorageService.getKey(activeId);
+    if (!key && activeId !== 'custom') { showToast('API key missing. Go to API Keys to add one.', 'error'); return; }
+
+    const model   = StorageService.getModel(activeId) || provider.defaultModel;
+    const baseUrl = StorageService.getBaseUrl(activeId);
+    if (activeId === 'custom' && !baseUrl) { showToast('Custom provider: Base URL is required.', 'error'); return; }
+
+    const formatPrompt = RESPONSE_FORMATS[this.selectedFormat]?.prompt || '';
+
+    this.$input.value = ''; this.autoGrow();
+    this.setStreaming(true);
+    this.appendUserMessage(text);
+    this.startStreamingMessage(provider.name);
+
+    await ChatService.send(
+      text, formatPrompt, provider, key, model, baseUrl,
+      (delta, accumulated) => this.updateStreamingMessage(delta, accumulated),
+      (final) => {
+        const streamNode = this.currentStreamNode;
+        this.finalizeStreamingMessage();
+        this.setStreaming(false);
+        this._setActionBtns(ChatService.messages.length > 0);
+        if (final === null) {
+          // Intentional abort with no content — remove the empty streaming bubble
+          streamNode?.contentEl?.closest('.message')?.remove();
+        } else if (!final) {
+          this.appendErrorMessage('No response received.');
+        }
+      },
+      (errMsg) => {
+        const streamNode = this.currentStreamNode;
+        this.finalizeStreamingMessage();
+        streamNode?.contentEl?.closest('.message')?.remove();
+        this.appendErrorMessage(errMsg);
+        this.setStreaming(false);
+      },
+    );
+  },
+};
+
+/* ═══════════════════════════════════════════════════════════════════════
+   KeysPage
+═══════════════════════════════════════════════════════════════════════ */
+const KeysPage = {
+  init()   { this.$cards = document.getElementById('provider-cards'); this.render(); },
+
+  render() {
+    this.$cards.innerHTML = '';
+    const active = StorageService.getActiveProvider();
+    ProviderRegistry.list().forEach(provider => {
+      const storedKey   = StorageService.getKey(provider.id);
+      const storedModel = StorageService.getModel(provider.id) || provider.defaultModel;
+      const storedUrl   = StorageService.getBaseUrl(provider.id);
+      const isActive    = provider.id === active;
+      const hasKey      = !!storedKey;
+      const card        = document.createElement('div');
+      card.className    = `provider-card${isActive ? ' is-active' : ''}`;
+      card.dataset.id   = provider.id;
+
+      let modelOptions = provider.models.map(m =>
+        `<option value="${MessageRenderer.escape(m)}"${m === storedModel ? ' selected' : ''}>${MessageRenderer.escape(m)}</option>`
+      ).join('');
+      if (storedModel && !provider.models.includes(storedModel)) {
+        modelOptions = `<option value="${MessageRenderer.escape(storedModel)}" selected>${MessageRenderer.escape(storedModel)}</option>` + modelOptions;
+      }
+
+      card.innerHTML = `
+        <div class="card-header">
+          <div class="provider-icon" style="background:${provider.iconBg}">${provider.icon}</div>
+          <div class="card-info">
+            <div class="card-name">${MessageRenderer.escape(provider.name)}</div>
+            <div class="card-desc">${MessageRenderer.escape(provider.description)}</div>
+          </div>
+          <div class="card-badges">
+            ${hasKey ? `<span class="badge-key-set"><span class="dot"></span>Key set</span>` : ''}
+            ${isActive ? `<span class="badge-active">Active</span>` : ''}
+          </div>
+          <span class="chevron">&#9660;</span>
+        </div>
+        <div class="card-body">
+          <div class="field">
+            <label for="key-${provider.id}">API Key</label>
+            <input type="password" id="key-${provider.id}" placeholder="${provider.id === 'custom' ? 'Optional' : 'sk-…'}" value="${MessageRenderer.escape(storedKey)}" autocomplete="off">
+          </div>
+          ${provider.hasBaseUrl ? `<div class="field"><label for="url-${provider.id}">Base URL</label><input type="url" id="url-${provider.id}" placeholder="http://localhost:11434" value="${MessageRenderer.escape(storedUrl)}"></div>` : ''}
+          <div class="field">
+            <label for="model-${provider.id}">Model</label>
+            ${provider.models.length > 0
+              ? `<select id="model-${provider.id}">${modelOptions}<option value="__custom">Custom model name…</option></select>`
+              : `<input type="text" id="model-${provider.id}" placeholder="Enter model name" value="${MessageRenderer.escape(storedModel)}">`
+            }
+          </div>
+          <div class="card-actions">
+            ${hasKey ? `<button class="btn btn-danger" data-action="remove" data-id="${provider.id}">Remove Key</button>` : ''}
+            ${!isActive ? `<button class="btn" data-action="set-active" data-id="${provider.id}">Set Active</button>` : ''}
+            <button class="btn btn-primary" data-action="save" data-id="${provider.id}">Save</button>
+          </div>
+        </div>`;
+
+      card.querySelector('.card-header').addEventListener('click', () => card.classList.toggle('expanded'));
+
+      const modelEl = card.querySelector(`#model-${provider.id}`);
+      if (modelEl?.tagName === 'SELECT') {
+        modelEl.addEventListener('change', () => {
+          if (modelEl.value === '__custom') {
+            const custom = prompt('Enter custom model name:');
+            if (custom) {
+              // Validate custom model name
+              const sanitized = custom.replace(/[^a-zA-Z0-9._-]/g, '');
+              if (sanitized !== custom) {
+                showToast('Model name contains invalid characters', 'error');
+                return;
+              }
+              const opt = document.createElement('option');
+              opt.value = sanitized; opt.textContent = sanitized; opt.selected = true;
+              modelEl.insertBefore(opt, modelEl.lastElementChild);
+              modelEl.value = sanitized;
+            } else { modelEl.value = storedModel; }
+          }
+        });
+      }
+
+      card.addEventListener('click', e => {
+        const btn = e.target.closest('[data-action]');
+        if (!btn) return;
+        if (btn.dataset.action === 'save')       this.save(btn.dataset.id, card);
+        else if (btn.dataset.action === 'set-active') this.setActive(btn.dataset.id);
+        else if (btn.dataset.action === 'remove')     this.removeKey(btn.dataset.id);
+      });
+
+      if (isActive) card.classList.add('expanded');
+      this.$cards.appendChild(card);
+    });
+  },
+
+  save(providerId, card) {
+    const provider = ProviderRegistry.get(providerId);
+    const keyEl    = card.querySelector(`#key-${providerId}`);
+    const modelEl  = card.querySelector(`#model-${providerId}`);
+    const urlEl    = card.querySelector(`#url-${providerId}`);
+    const key   = keyEl?.value.trim() || '';
+    let model = modelEl?.value === '__custom' ? '' : (modelEl?.value.trim() || provider.defaultModel);
+    const url   = urlEl?.value.trim() || '';
+    
+    // Validate model name for custom input
+    if (modelEl?.tagName === 'INPUT' && model) {
+      const sanitized = model.replace(/[^a-zA-Z0-9._-]/g, '');
+      if (sanitized !== model) {
+        showToast('Model name contains invalid characters', 'error');
+        return;
+      }
+      model = sanitized;
+    }
+    
+    // Validate API key format for OpenAI
+    if (providerId === 'openai' && key && !key.startsWith('sk-')) {
+      showToast('OpenAI API key should start with "sk-"', 'warning');
+    }
+    
+    if (key)   StorageService.setKey(providerId, key);
+    if (model) StorageService.setModel(providerId, model);
+    if (url)   StorageService.setBaseUrl(providerId, url);
+    
+    showToast(`${provider.name} settings saved.`, 'success');
+    this.render(); ChatPage.updateBadge();
+  },
+
+  setActive(providerId) {
+    StorageService.setActiveProvider(providerId);
+    showToast(`${ProviderRegistry.get(providerId).name} set as active.`, 'success');
+    this.render(); ChatPage.updateBadge();
+  },
+
+  removeKey(providerId) {
+    if (!confirm('Remove the stored API key?')) return;
+    StorageService.removeKey(providerId);
+    if (StorageService.getActiveProvider() === providerId) StorageService.setActiveProvider('');
+    showToast(`${ProviderRegistry.get(providerId).name} key removed.`, 'info');
+    this.render(); ChatPage.updateBadge();
+  },
+};
+
+/* ═══════════════════════════════════════════════════════════════════════
+   KnowledgePage - Fixed Panel Management + Search
+═══════════════════════════════════════════════════════════════════════ */
+const KnowledgePage = {
+  _filter: 'all',
+  _searchTimeout: null,
+
+  init() {
+    this.$list = document.getElementById('knowledge-list');
+    this.$search = document.getElementById('knowledge-search-input');
+    
+    document.querySelectorAll('[data-filter]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        this._filter = btn.dataset.filter;
+        document.querySelectorAll('[data-filter]').forEach(b => b.classList.toggle('active', b.dataset.filter === this._filter));
+        this.render();
+      });
+    });
+    
+    this.$search.addEventListener('input', () => {
+      clearTimeout(this._searchTimeout);
+      this._searchTimeout = setTimeout(() => this.render(), 300);
+    });
+  },
+
+  render() {
+    let items = KnowledgeService.list();
+    
+    // Apply search filter
+    const searchTerm = this.$search?.value.toLowerCase() || '';
+    if (searchTerm) {
+      items = items.filter(item => 
+        item.title.toLowerCase().includes(searchTerm) ||
+        item.content.toLowerCase().includes(searchTerm) ||
+        (item.category && item.category.toLowerCase().includes(searchTerm))
+      );
+    }
+    
+    // Apply type filter
+    if (this._filter !== 'all') {
+      items = items.filter(i => i.type === this._filter);
+    }
+    
+    // Clean up panels for deleted items BEFORE rendering
+    InlineChatPanel.cleanup(items);
+    
+    this.$list.innerHTML = '';
+
+    if (items.length === 0) {
+      this.$list.innerHTML = `
+        <div class="knowledge-empty">
+          <div class="empty-icon">&#128218;</div>
+          <h3>No saved knowledge yet</h3>
+          <p>Have a conversation on the <strong>Chat</strong> tab, then click <strong>Save FAQ</strong> or <strong>Deep Dive</strong>.</p>
+        </div>`;
+      return;
+    }
+
+    // Group by category
+    const grouped = {};
+    items.forEach(item => {
+      const cat = item.category || 'general';
+      if (!grouped[cat]) grouped[cat] = [];
+      grouped[cat].push(item);
+    });
+
+    Object.entries(grouped).forEach(([category, catItems]) => {
+      const section = document.createElement('div');
+      section.className = 'knowledge-section';
+      const heading = document.createElement('div');
+      heading.className = 'knowledge-section-heading';
+      heading.textContent = category.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+      section.appendChild(heading);
+
+      catItems.forEach(item => {
+        const preview = item.content
+          .replace(/^#.*$/gm, '').replace(/[*_`#-]/g, '').replace(/\n+/g, ' ').trim().slice(0, 160);
+
+        // Determine sync status
+        const queue = StorageService.getSyncQueue();
+        const queuedItem = queue.find(q => q.id === item.id);
+        let syncStatus = 'synced';
+        let syncIcon = '&#10003; synced';
+        
+        if (queuedItem) {
+          if (queuedItem._syncStatus === 'failed') {
+            syncStatus = 'failed';
+            syncIcon = '&#9888; failed';
+          } else {
+            syncStatus = 'pending';
+            syncIcon = '&#8635; pending';
+          }
+        } else if (!item.syncedToGitHub) {
+          syncStatus = 'pending';
+          syncIcon = '&#8635; pending';
+        }
+
+        const syncBadge = GitHubService.isConnected()
+          ? `<span class="sync-badge ${syncStatus}">${syncIcon}</span>`
+          : '';
+
+        const card = document.createElement('div');
+        card.className = 'article-card';
+        card.innerHTML = `
+          <div class="article-card-header">
+            <div style="display:flex;align-items:center;gap:7px;flex:1;min-width:0;">
+              <span class="type-badge type-${item.type}">${item.type === 'faq' ? 'FAQ' : 'Deep Dive'}</span>
+              <div class="article-card-title">${MessageRenderer.escape(item.title)}</div>
+            </div>
+            <div class="article-card-actions">
+              <button class="btn-icon" data-action="download" data-id="${item.id}" title="Download .md">&#8595;</button>
+              <button class="btn-icon" data-action="delete" data-id="${item.id}" title="Delete" style="color:var(--red)">&#128465;</button>
+            </div>
+          </div>
+          <div class="article-card-meta">
+            <span>${MessageRenderer.escape(item.date)}</span>
+            ${item.provider ? `<span>${MessageRenderer.escape(item.provider)}</span>` : ''}
+            ${syncBadge}
+          </div>
+          <div class="article-card-preview">${MessageRenderer.escape(preview)}</div>
+          <button class="btn-continue" data-id="${item.id}">Continue Chat &#8599;</button>`;
+
+        card.addEventListener('click', e => {
+          const btn = e.target.closest('[data-action]');
+          if (btn?.dataset.action === 'download') { this.download(btn.dataset.id); return; }
+          if (btn?.dataset.action === 'delete')   { this.deleteItem(btn.dataset.id); return; }
+          const cont = e.target.closest('.btn-continue');
+          if (cont) InlineChatPanel.toggle(cont.dataset.id);
+        });
+
+        section.appendChild(card);
+        
+        // Only create panel if it doesn't exist or reuse existing
+        if (!InlineChatPanel._panels[item.id]) {
+          section.appendChild(InlineChatPanel.create(item));
+        } else {
+          section.appendChild(InlineChatPanel._panels[item.id].el);
+        }
+      });
+
+      this.$list.appendChild(section);
+    });
+  },
+
+  download(id) {
+    const item = KnowledgeService.list().find(i => i.id === id);
+    if (!item) return;
+    const md   = KnowledgeService.toMarkdown(item);
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href = url; a.download = `${item.date}-${item.slug}.md`; a.click();
+    URL.revokeObjectURL(url);
+    showToast(`Downloaded ${item.date}-${item.slug}.md`, 'success');
+  },
+
+  deleteItem(id) {
+    if (!confirm('Delete this item? This cannot be undone.')) return;
+    KnowledgeService.delete(id);
+    this.render();
+    showToast('Deleted.', 'info');
+  },
+};
+
+/* ═══════════════════════════════════════════════════════════════════════
+   BrainPage
+═══════════════════════════════════════════════════════════════════════ */
+const BrainPage = {
+  _selectedRole:    '',
+  _selectedLevel:   '',
+  _selectedDomains: new Set(),
+
+  init() {
+    this.$setup   = document.getElementById('brain-setup');
+    this.$profile = document.getElementById('brain-profile');
+
+    document.querySelectorAll('[data-role]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-role]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        this._selectedRole = btn.dataset.role;
+      });
+    });
+
+    document.querySelectorAll('[data-level]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-level]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        this._selectedLevel = btn.dataset.level;
+      });
+    });
+
+    document.querySelectorAll('[data-domain]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        btn.classList.toggle('active');
+        if (btn.classList.contains('active')) this._selectedDomains.add(btn.dataset.domain);
+        else this._selectedDomains.delete(btn.dataset.domain);
+      });
+    });
+
+    document.getElementById('brain-activate').addEventListener('click', () => this.activate());
+    document.getElementById('brain-save-wrapper').addEventListener('click', () => this.saveWrapper());
+    document.getElementById('brain-reset').addEventListener('click', () => this.reset());
+  },
+
+  render() {
+    const profile = BrainService._profile;
+    if (!profile?.setupComplete) {
+      this.$setup.classList.remove('hidden');
+      this.$profile.classList.add('hidden');
+    } else {
+      this.$setup.classList.add('hidden');
+      this.$profile.classList.remove('hidden');
+      this._renderProfile(profile);
+    }
+  },
+
+  _renderProfile(profile) {
+    document.getElementById('brain-wrapper-display').value = profile.wrapper || '';
+    // Simple token estimate (4 chars per token)
+    const tokenCount = Math.ceil(((profile.wrapper || '').length) / 4);
+    document.getElementById('brain-token-count').textContent = `~${tokenCount} tokens`;
+    const topics = (profile.topicsLearned || []);
+    document.getElementById('brain-topics-display').textContent =
+      topics.length > 0 ? topics.join(' · ') : 'None yet — save some FAQs to build your topic list.';
+  },
+
+  activate() {
+    if (!this._selectedRole)  { showToast('Please select your role.', 'error'); return; }
+    if (!this._selectedLevel) { showToast('Please select your level.', 'error'); return; }
+    const key     = `${this._selectedRole}-${this._selectedLevel}`;
+    const wrapper = BRAIN_WRAPPERS[key] || `User is a ${this._selectedRole.replace(/-/g, ' ')}. Be clear and practical.`;
+    const profile = {
+      role: this._selectedRole, level: this._selectedLevel,
+      domains: [...this._selectedDomains], wrapper,
+      topicsLearned: [], setupComplete: true,
+    };
+    BrainService.save(profile);
+    ChatPage.selectedFormat = BrainService.getDefaultFormat();
+    ChatPage._syncFormatChips();
+    GitHubService.syncBrain(profile);
+    showToast('Brain activated! Every response is now personalised.', 'success');
+    this.render();
+  },
+
+  saveWrapper() {
+    const wrapper = document.getElementById('brain-wrapper-display').value.trim();
+    if (!wrapper) { showToast('Wrapper cannot be empty.', 'error'); return; }
+    BrainService._profile.wrapper = wrapper;
+    StorageService.setBrain(BrainService._profile);
+    this._renderProfile(BrainService._profile);
+    showToast('Wrapper saved.', 'success');
+  },
+
+  reset() {
+    if (!confirm('Reset your Brain profile? This removes your wrapper and topic list.')) return;
+    BrainService.save(null);
+    BrainService._profile = null;
+    ChatPage.selectedFormat = BrainService.getDefaultFormat();
+    ChatPage._syncFormatChips();
+    // Clear stale selection state so re-activating requires fresh choices
+    this._selectedRole    = '';
+    this._selectedLevel   = '';
+    this._selectedDomains = new Set();
+    document.querySelectorAll('[data-role], [data-level], [data-domain]').forEach(b => b.classList.remove('active'));
+    this.render();
+    showToast('Brain reset.', 'info');
+  },
+};
+
+/* ═══════════════════════════════════════════════════════════════════════
+   GitHubPage
+═══════════════════════════════════════════════════════════════════════ */
+const GitHubPage = {
+  init() {
+    this.$connectView   = document.getElementById('github-connect-view');
+    this.$connectedView = document.getElementById('github-connected-view');
+    document.getElementById('github-connect-btn').addEventListener('click',    () => this.connect());
+    document.getElementById('github-disconnect-btn').addEventListener('click', () => this.disconnect());
+  },
+
+  render() {
+    if (GitHubService.isConnected()) {
+      this.$connectView.classList.add('hidden');
+      this.$connectedView.classList.remove('hidden');
+      const cfg = StorageService.getGitHub();
+      document.getElementById('github-repo-display').textContent = `${cfg.owner}/${cfg.repo}`;
+      const pagesUrl = `https://${cfg.owner}.github.io/${cfg.repo}`;
+      const link = document.getElementById('github-pages-link');
+      link.href = pagesUrl; link.textContent = pagesUrl;
+      
+      // Folder structure is created once at connect time, not on every render
+    } else {
+      this.$connectView.classList.remove('hidden');
+      this.$connectedView.classList.add('hidden');
+    }
+  },
+
+  async connect() {
+    const pat      = document.getElementById('github-pat-input').value.trim();
+    const repoUrl  = document.getElementById('github-repo-input').value.trim();
+    if (!pat || !repoUrl) { showToast('PAT and repo URL are required.', 'error'); return; }
+    
+    // Validate GitHub token format (basic)
+    if (!pat.startsWith('ghp_') && !pat.startsWith('github_pat_')) {
+      showToast('Invalid GitHub token format', 'warning');
+    }
+    
+    const match = repoUrl.match(/github\.com\/([^\/]+)\/([^\/\s]+)/);
+    if (!match) { showToast('Invalid GitHub repo URL.', 'error'); return; }
+    const [, owner, repo] = match;
+    const cleanRepo = repo.replace(/\.git$/, '');
+    showToast('Verifying…', 'info');
+    const ok = await GitHubService.verify(pat, owner, cleanRepo);
+    if (!ok) { showToast('Connection failed — check PAT and repo URL.', 'error'); return; }
+    const cfg = { pat, owner, repo: cleanRepo, branch: 'main', connected: true };
+    StorageService.setGitHub(cfg);
+    GitHubService._config = cfg;
+    
+    // Create folder structure
+    await GitHubService.ensureFolderStructure();
+    
+    // Queue only items that haven't been synced yet
+    const items = StorageService.getKnowledge();
+    items.filter(i => !i.syncedToGitHub).forEach(item => SyncService.queueItem(item));
+    
+    showToast('Connected to GitHub!', 'success');
+    this.render();
+  },
+
+  disconnect() {
+    if (!confirm('Disconnect GitHub? Saved items remain local.')) return;
+    StorageService.setGitHub(null);
+    GitHubService._config = null;
+    this.render();
+    showToast('Disconnected.', 'info');
+  },
+};
+
+/* ═══════════════════════════════════════════════════════════════════════
+   ExportImportModal - NEW
+═══════════════════════════════════════════════════════════════════════ */
+const ExportImportModal = {
+  init() {
+    this.$backdrop = document.getElementById('export-modal');
+    this.$closeBtn = document.getElementById('export-close');
+    this.$cancelBtn = document.getElementById('export-cancel');
+    this.$exportJson = document.getElementById('btn-export-json');
+    this.$exportMarkdown = document.getElementById('btn-export-markdown');
+    this.$importBtn = document.getElementById('btn-import');
+    this.$importFile = document.getElementById('import-file');
+    this.$importPreview = document.getElementById('import-preview');
+    
+    this.$closeBtn.addEventListener('click', () => this.hide());
+    this.$cancelBtn.addEventListener('click', () => this.hide());
+    this.$exportJson.addEventListener('click', () => this.exportJson());
+    this.$exportMarkdown.addEventListener('click', () => this.exportMarkdown());
+    this.$importBtn.addEventListener('click', () => this.importData());
+    this.$importFile.addEventListener('change', () => this.previewImport());
+    
+    this.$backdrop.addEventListener('click', e => {
+      if (e.target === this.$backdrop) this.hide();
+    });
+  },
+
+  show() {
+    this.$backdrop.classList.remove('hidden');
+  },
+
+  hide() {
+    this.$backdrop.classList.add('hidden');
+    this.$importFile.value = '';
+    this.$importPreview.style.display = 'none';
+  },
+
+  getSelectedOptions() {
+    return {
+      brain: document.getElementById('export-brain').checked,
+      knowledge: document.getElementById('export-knowledge').checked,
+      providers: document.getElementById('export-providers').checked,
+      chats: document.getElementById('export-chats').checked
+    };
+  },
+
+  exportJson() {
+    const options = this.getSelectedOptions();
+    const data = KnowledgeService.exportData(options);
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `pobrain-export-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Export complete!', 'success');
+    this.hide();
+  },
+
+  exportMarkdown() {
+    const markdown = KnowledgeService.exportAsMarkdown();
+    const blob = new Blob([markdown], { type: 'text/markdown' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `pobrain-knowledge-${new Date().toISOString().slice(0, 10)}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Markdown export complete!', 'success');
+    this.hide();
+  },
+
+  async previewImport() {
+    const file = this.$importFile.files[0];
+    if (!file) return;
+    
+    try {
+      const text = await file.text();
+      // Try to parse as JSON
+      const data = JSON.parse(text);
+      this.$importPreview.textContent = `Preview: Found ${data.data?.knowledge?.length || 0} knowledge items, ${data.data?.brain ? 'brain profile' : ''}`;
+      this.$importPreview.style.display = 'block';
+    } catch {
+      // Not JSON, might be markdown
+      this.$importPreview.textContent = 'Markdown file detected. Import will add to knowledge base.';
+      this.$importPreview.style.display = 'block';
+    }
+  },
+
+  async importData() {
+    const file = this.$importFile.files[0];
+    if (!file) {
+      showToast('Please select a file to import', 'error');
+      return;
+    }
+    
+    try {
+      const text = await file.text();
+      let result;
+      
+      try {
+        // Try JSON import
+        const data = JSON.parse(text);
+        result = KnowledgeService.importData(data, { merge: true });
+      } catch {
+        // Assume markdown - try to parse as a single knowledge item
+        const lines = text.split('\n');
+        let title = 'Imported Document';
+        let content = text;
+        
+        // Try to extract title from first line
+        if (lines[0]?.startsWith('# ')) {
+          title = lines[0].substring(2).trim();
+          content = lines.slice(1).join('\n').trim();
+        }
+        
+        const item = {
+          id: `kn_${Date.now()}`,
+          type: 'faq',
+          title,
+          slug: KnowledgeService.toSlug(title),
+          date: new Date().toISOString().slice(0, 10),
+          category: BrainService.detectCategory(title),
+          content,
+          createdAt: Date.now(),
+          syncedToGitHub: false
+        };
+        
+        KnowledgeService.save(item);
+        result = { success: true, message: 'Markdown imported as FAQ' };
+      }
+      
+      if (result.success) {
+        showToast(result.message, 'success');
+        KnowledgePage.render();
+        this.hide();
+      } else {
+        showToast(result.message, 'error');
+      }
+    } catch (e) {
+      showToast('Import failed: ' + e.message, 'error');
+    }
+  }
+};
+
+/* ═══════════════════════════════════════════════════════════════════════
+   Router
+═══════════════════════════════════════════════════════════════════════ */
+const Router = {
+  pages: {}, tabs: {},
+
+  init() {
+    document.querySelectorAll('.nav-tab').forEach(tab => {
+      const page = tab.dataset.page;
+      this.tabs[page]  = tab;
+      this.pages[page] = document.getElementById(`page-${page}`);
+      tab.addEventListener('click', () => this.navigate(page));
+    });
+  },
+
+  navigate(pageId) {
+    Object.entries(this.pages).forEach(([id, el]) => {
+      el.classList.toggle('active', id === pageId);
+      this.tabs[id].classList.toggle('active', id === pageId);
+    });
+    if (pageId === 'keys')      KeysPage.render();
+    if (pageId === 'chat')      ChatPage.updateBadge();
+    if (pageId === 'knowledge') KnowledgePage.render();
+    if (pageId === 'brain')     BrainPage.render();
+    if (pageId === 'github')    GitHubPage.render();
+  },
+};
+
+/* ═══════════════════════════════════════════════════════════════════════
+   App
+═══════════════════════════════════════════════════════════════════════ */
+const App = {
+  init() {
+    BrainService.load();
+    GitHubService.load();
+    Router.init();
+    ChatPage.init();
+    KeysPage.init();
+    DeepDiveModal.init();
+    KnowledgePage.init();
+    BrainPage.init();
+    GitHubPage.init();
+    ExportImportModal.init();
+    SyncService.init();
+    ChatPage.updateBadge();
+    
+    // Connect export button
+    document.getElementById('btn-export-data').addEventListener('click', () => {
+      ExportImportModal.show();
+    });
+    
+    document.getElementById('btn-import-data').addEventListener('click', () => {
+      ExportImportModal.show();
+    });
+  },
+};
+
+document.addEventListener('DOMContentLoaded', () => App.init());
+</script>
+</body>
+</html>

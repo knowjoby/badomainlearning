@@ -1,0 +1,861 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PO Brain — Unit Tests</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0d0d0d; color: #e8e8e8; padding: 2rem; }
+h1   { font-size: 1.4rem; margin-bottom: 0.5rem; color: #7c6af7; }
+.summary { font-size: 0.9rem; color: #888; margin-bottom: 2rem; }
+.summary .pass { color: #22c55e; font-weight: 700; }
+.summary .fail { color: #ef4444; font-weight: 700; }
+.suite { margin-bottom: 2rem; }
+.suite-title { font-size: 0.78rem; font-weight: 700; color: #888; text-transform: uppercase; letter-spacing: 0.06em; border-bottom: 1px solid #2e2e2e; padding-bottom: 6px; margin-bottom: 8px; }
+.test { display: flex; align-items: flex-start; gap: 10px; padding: 5px 0; font-size: 0.85rem; border-bottom: 1px solid #1a1a1a; }
+.test:last-child { border-bottom: none; }
+.badge { width: 18px; height: 18px; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 0.7rem; font-weight: 700; flex-shrink: 0; margin-top: 1px; }
+.badge.ok   { background: #14532d; color: #22c55e; }
+.badge.fail { background: #450a0a; color: #ef4444; }
+.test-name  { flex: 1; }
+.test-error { font-size: 0.78rem; color: #ef4444; margin-top: 3px; background: #1a0a0a; padding: 4px 8px; border-radius: 4px; border-left: 2px solid #ef4444; font-family: monospace; }
+</style>
+</head>
+<body>
+<h1>&#9889; PO Brain — Unit Tests</h1>
+<div class="summary" id="summary">Running…</div>
+<div id="output"></div>
+
+<script>
+'use strict';
+
+/* ── Mock localStorage ───────────────────────────────────────────────── */
+const _store = {};
+const mockLS = {
+  getItem(k)    { return _store.hasOwnProperty(k) ? _store[k] : null; },
+  setItem(k, v) { _store[k] = String(v); },
+  removeItem(k) { delete _store[k]; },
+  clear()       { Object.keys(_store).forEach(k => delete _store[k]); },
+};
+Object.defineProperty(window, 'localStorage', { value: mockLS, writable: true, configurable: true });
+
+/* ── Test runner ─────────────────────────────────────────────────────── */
+let _passed = 0, _failed = 0;
+const _suites = [];
+let _current = null;
+
+function suite(name) { _current = { name, tests: [] }; _suites.push(_current); }
+function test(name, fn) {
+  try {
+    fn();
+    _passed++;
+    _current.tests.push({ ok: true, name });
+  } catch(e) {
+    _failed++;
+    _current.tests.push({ ok: false, name, error: e.message });
+  }
+}
+function expect(actual) {
+  const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
+  const matchers = {
+    toBe(exp)         { assert(actual === exp, `Expected ${JSON.stringify(exp)}, got ${JSON.stringify(actual)}`); },
+    toEqual(exp)      { assert(JSON.stringify(actual) === JSON.stringify(exp), `Expected ${JSON.stringify(exp)}, got ${JSON.stringify(actual)}`); },
+    toContain(sub)    { assert(String(actual).includes(sub), `Expected "${actual}" to contain "${sub}"`); },
+    toStartWith(pre)  { assert(String(actual).startsWith(pre), `Expected "${actual}" to start with "${pre}"`); },
+    toMatch(re)       { assert(re.test(String(actual)), `Expected "${actual}" to match ${re}`); },
+    toBeTruthy()      { assert(!!actual, `Expected truthy, got ${JSON.stringify(actual)}`); },
+    toBeFalsy()       { assert(!actual, `Expected falsy, got ${JSON.stringify(actual)}`); },
+    toBeNull()        { assert(actual === null, `Expected null, got ${JSON.stringify(actual)}`); },
+    toHaveLength(n)   { assert(actual.length === n, `Expected length ${n}, got ${actual.length}`); },
+    toBeGreaterThan(n){ assert(actual > n, `Expected ${actual} > ${n}`); },
+    not: {
+      toContain(sub)  { assert(!String(actual).includes(sub), `Expected "${actual}" NOT to contain "${sub}"`); },
+      toBe(exp)       { assert(actual !== exp, `Expected value NOT to be ${JSON.stringify(exp)}`); },
+    },
+  };
+  return matchers;
+}
+function beforeEach(fn) { _current._beforeEach = fn; }
+
+/* ── Paste service code from index.html ──────────────────────────────── */
+
+const StorageService = {
+  _k: (id) => `llmchat_${id}`,
+  getKey(id)         { return localStorage.getItem(this._k(`key_${id}`)) || ''; },
+  setKey(id, v)      { localStorage.setItem(this._k(`key_${id}`), v); },
+  removeKey(id)      { localStorage.removeItem(this._k(`key_${id}`)); },
+  getModel(id)       { return localStorage.getItem(this._k(`model_${id}`)) || ''; },
+  setModel(id, v)    { localStorage.setItem(this._k(`model_${id}`), v); },
+  getBaseUrl(id)     { return localStorage.getItem(this._k(`url_${id}`)) || ''; },
+  setBaseUrl(id, v)  { localStorage.setItem(this._k(`url_${id}`), v); },
+  getActiveProvider()   { return localStorage.getItem(this._k('active')) || ''; },
+  setActiveProvider(id) { localStorage.setItem(this._k('active'), id); },
+  getBrain()         { try { return JSON.parse(localStorage.getItem(this._k('brain')) || 'null'); } catch { return null; } },
+  setBrain(b)        { localStorage.setItem(this._k('brain'), JSON.stringify(b)); },
+  getGitHub()        { try { return JSON.parse(localStorage.getItem(this._k('github')) || 'null'); } catch { return null; } },
+  setGitHub(g)       { if (g) localStorage.setItem(this._k('github'), JSON.stringify(g)); else localStorage.removeItem(this._k('github')); },
+  getKnowledge()     { try { return JSON.parse(localStorage.getItem(this._k('knowledge')) || '[]'); } catch { return []; } },
+  setKnowledge(arr)  { localStorage.setItem(this._k('knowledge'), JSON.stringify(arr)); },
+};
+
+const RESPONSE_FORMATS = {
+  example: { label: 'Example', prompt: 'Use one real-world example only. No theory.' },
+  summary: { label: 'Summary', prompt: '3-sentence summary only. Be direct.' },
+  howto:   { label: 'How-to',  prompt: 'Step-by-step only. Number each step. Be concise.' },
+  impact:  { label: 'Impact',  prompt: 'Business and product impact only. No technical details.' },
+  full:    { label: 'Full',    prompt: '' },
+};
+
+const BRAIN_WRAPPERS = {
+  'product-owner-beginner':    'User is a Product Owner with no tech background. Define all technical terms. Use product and business analogies. No assumed tech knowledge.',
+  'product-owner-learning':    'User is a Product Owner with basic tech exposure. Skip fundamentals. Focus on product decisions and practical implications.',
+  'product-owner-experienced': 'User is a senior Product Owner with solid tech understanding. Be precise, discuss tradeoffs, skip basics entirely.',
+  'business-analyst-beginner': 'User is a Business Analyst learning tech concepts. Use process and data flow analogies. Define all technical terms.',
+  'business-analyst-learning': 'User is a Business Analyst with some tech knowledge. Focus on data flows, integrations, and requirements.',
+  'business-analyst-experienced': 'User is a senior Business Analyst with strong technical background. Focus on edge cases, system design, and data quality.',
+  'scrum-master-beginner':     'User is a Scrum Master with no tech background. Use agile and team process analogies. Define all technical terms.',
+  'scrum-master-learning':     'User is a Scrum Master with basic tech exposure. Focus on how concepts affect delivery and team velocity.',
+  'scrum-master-experienced':  'User is an experienced Scrum Master with technical depth. Discuss engineering practices and delivery patterns directly.',
+  'founder-beginner':          'User is a non-technical Founder. Use business, revenue, and user impact analogies. Skip all theory.',
+  'founder-learning':          'User is a Founder with growing tech exposure. Focus on build vs buy, scalability, and cost implications.',
+  'founder-experienced':       'User is a technical Founder. Peer-level discussion. Focus on architecture decisions and tradeoffs.',
+  'manager-beginner':          'User is a Manager with no tech background. Use team, process, and business outcome analogies. No jargon.',
+  'manager-learning':          'User is a Manager with some tech exposure. Focus on team impact, delivery risks, and stakeholder communication.',
+  'manager-experienced':       'User is an experienced technical Manager. Discuss engineering practices, team structure, and technical strategy.',
+};
+
+const BrainService = {
+  _profile: null,
+  load()   { this._profile = StorageService.getBrain(); return this._profile; },
+  save(p)  { this._profile = p; StorageService.setBrain(p); },
+  isSetup(){ return !!(this._profile?.setupComplete); },
+  getWrapper() {
+    if (!this._profile) return '';
+    const key = `${this._profile.role}-${this._profile.level}`;
+    return this._profile.wrapper || BRAIN_WRAPPERS[key] || '';
+  },
+  getSystemPrefix() {
+    const wrapper = this.getWrapper();
+    if (!wrapper) return '';
+    const topics = (this._profile?.topicsLearned || []).slice(-10);
+    let prefix = wrapper;
+    if (topics.length > 0) prefix += ` Previously explored: ${topics.join(', ')}.`;
+    return prefix;
+  },
+  getDefaultFormat() {
+    const level = this._profile?.level || 'beginner';
+    if (level === 'experienced') return 'full';
+    if (level === 'learning')    return 'summary';
+    return 'example';
+  },
+  addTopic(title) {
+    if (!this._profile) return;
+    const clean = title
+      .replace(/^(what is|how does|how do|what are|explain|tell me about|can you explain)\s+/i, '')
+      .replace(/[?!.]+$/, '').trim();
+    if (!clean) return;
+    const topics = this._profile.topicsLearned || [];
+    if (!topics.find(t => t.toLowerCase() === clean.toLowerCase())) {
+      topics.push(clean);
+      this._profile.topicsLearned = topics;
+      StorageService.setBrain(this._profile);
+    }
+  },
+  detectCategory(title) {
+    const t = title.toLowerCase();
+    if (/api|rest|graphql|webhook|endpoint|oauth|http|integration/.test(t)) return 'apis';
+    if (/database|sql|query|index|schema|table|mongo|postgres/.test(t))     return 'databases';
+    if (/security|encrypt|token|jwt|ssl|tls|xss|injection|auth/.test(t))    return 'security';
+    if (/cloud|aws|azure|gcp|docker|kubernetes|deploy|devops/.test(t))       return 'cloud';
+    if (/agile|scrum|sprint|backlog|story|kanban|velocity/.test(t))          return 'agile';
+    if (/data|analytics|metric|kpi|dashboard|report|bi/.test(t))             return 'data';
+    if (/system|architecture|design|pattern|microservice|scalab/.test(t))    return 'system-design';
+    if (/network|tcp|dns|ip|protocol|packet|bandwidth/.test(t))              return 'networking';
+    if (/product|feature|roadmap|user|persona|requirement|ux/.test(t))       return 'product';
+    return 'general';
+  },
+};
+
+const GitHubService = {
+  _config: null,
+  load()        { this._config = StorageService.getGitHub(); return this._config; },
+  isConnected() { return !!(this._config?.connected && this._config?.pat && this._config?.owner && this._config?.repo); },
+};
+
+const KnowledgeService = {
+  list() { return StorageService.getKnowledge().sort((a, b) => b.createdAt - a.createdAt); },
+  save(item) {
+    const all = StorageService.getKnowledge();
+    const idx = all.findIndex(a => a.id === item.id);
+    if (idx >= 0) all[idx] = item; else all.push(item);
+    StorageService.setKnowledge(all);
+  },
+  delete(id) { StorageService.setKnowledge(StorageService.getKnowledge().filter(a => a.id !== id)); },
+  buildFaq(messages) {
+    const pairs = [];
+    for (let i = 0; i < messages.length; i++) {
+      if (messages[i].role === 'user' && messages[i + 1]?.role === 'assistant') {
+        pairs.push({ q: messages[i].content, a: messages[i + 1].content });
+      }
+    }
+    return pairs.map(p => `## ${p.q.trim()}\n\n${p.a.trim()}`).join('\n\n---\n\n');
+  },
+  buildDeepDive(messages) {
+    return messages.filter(m => m.role === 'assistant').map(m => m.content.trim()).join('\n\n---\n\n');
+  },
+  titleFromMessages(messages) {
+    const first = messages.find(m => m.role === 'user');
+    if (!first) return 'Untitled';
+    return first.content
+      .replace(/^(can you |please |could you |what is |how does |how do |tell me about |explain |what are |give me )/i, '')
+      .replace(/[?!.]+$/, '').trim()
+      .split(' ').slice(0, 8)
+      .map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
+  },
+  toSlug(title) {
+    return title.toLowerCase()
+      .replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-')
+      .replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'note';
+  },
+  toMarkdown(item) {
+    const escaped = item.title.replace(/"/g, '\\"');
+    const fm = `---\ntitle: "${escaped}"\ndate: ${item.date}\nslug: ${item.slug}\ncategory: ${item.category}\ntype: ${item.type}\nlayout: post\n---\n\n`;
+    return fm + item.content;
+  },
+};
+
+const MessageRenderer = {
+  escape(str) {
+    return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+  },
+  renderMarkdown(raw) {
+    let html = '';
+    const lines = raw.split('\n');
+    let i = 0, inList = null;
+    const flushList = () => { if (inList) { html += `</${inList}>`; inList = null; } };
+    const inlineFormat = (text) => {
+      let s = this.escape(text);
+      s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+      s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/__([^_]+)__/g, '<strong>$1</strong>');
+      s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>').replace(/_([^_]+)_/g, '<em>$1</em>');
+      s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+      return s;
+    };
+    while (i < lines.length) {
+      const line = lines[i];
+      if (/^```/.test(line)) {
+        flushList();
+        const lang = line.slice(3).trim();
+        const codeLines = [];
+        i++;
+        while (i < lines.length && !/^```/.test(lines[i])) { codeLines.push(this.escape(lines[i])); i++; }
+        html += `<pre><code${lang ? ` class="language-${this.escape(lang)}"` : ''}>${codeLines.join('\n')}</code></pre>`;
+        i++; continue;
+      }
+      const hMatch = line.match(/^(#{1,3})\s+(.+)/);
+      if (hMatch) { flushList(); const lv = hMatch[1].length; html += `<h${lv}>${inlineFormat(hMatch[2])}</h${lv}>`; i++; continue; }
+      if (/^---+$|^\*\*\*+$/.test(line.trim())) { flushList(); html += '<hr>'; i++; continue; }
+      if (line.startsWith('> ')) { flushList(); html += `<blockquote>${inlineFormat(line.slice(2))}</blockquote>`; i++; continue; }
+      const ulMatch = line.match(/^[-*+]\s+(.+)/);
+      if (ulMatch) { if (inList !== 'ul') { flushList(); html += '<ul>'; inList = 'ul'; } html += `<li>${inlineFormat(ulMatch[1])}</li>`; i++; continue; }
+      const olMatch = line.match(/^\d+\.\s+(.+)/);
+      if (olMatch) { if (inList !== 'ol') { flushList(); html += '<ol>'; inList = 'ol'; } html += `<li>${inlineFormat(olMatch[1])}</li>`; i++; continue; }
+      if (line.trim() === '') { flushList(); i++; continue; }
+      flushList(); html += `<p>${inlineFormat(line)}</p>`; i++;
+    }
+    flushList();
+    return html;
+  },
+};
+
+/* ── Tests ───────────────────────────────────────────────────────────── */
+
+// ── StorageService ────────────────────────────────────────────────────
+suite('StorageService');
+
+test('getBrain returns null when nothing stored', () => {
+  mockLS.clear();
+  expect(StorageService.getBrain()).toBeNull();
+});
+test('setBrain / getBrain round-trip', () => {
+  const profile = { role: 'product-owner', level: 'beginner', setupComplete: true };
+  StorageService.setBrain(profile);
+  expect(StorageService.getBrain()).toEqual(profile);
+});
+test('setBrain(null) stores and returns null', () => {
+  StorageService.setBrain(null);
+  expect(StorageService.getBrain()).toBeNull();
+});
+test('getGitHub returns null when nothing stored', () => {
+  mockLS.clear();
+  expect(StorageService.getGitHub()).toBeNull();
+});
+test('setGitHub / getGitHub round-trip', () => {
+  const cfg = { pat: 'ghp_abc', owner: 'user', repo: 'kb', connected: true };
+  StorageService.setGitHub(cfg);
+  expect(StorageService.getGitHub()).toEqual(cfg);
+});
+test('setGitHub(null) removes the item', () => {
+  StorageService.setGitHub({ pat: 'x' });
+  StorageService.setGitHub(null);
+  expect(StorageService.getGitHub()).toBeNull();
+});
+test('getKnowledge returns [] when nothing stored', () => {
+  mockLS.clear();
+  expect(StorageService.getKnowledge()).toEqual([]);
+});
+test('setKnowledge / getKnowledge round-trip', () => {
+  mockLS.clear();
+  const items = [{ id: '1', title: 'Test', type: 'faq' }];
+  StorageService.setKnowledge(items);
+  expect(StorageService.getKnowledge()).toEqual(items);
+});
+test('getKnowledge handles corrupted JSON gracefully', () => {
+  mockLS.setItem('llmchat_knowledge', 'not-json{{{');
+  expect(StorageService.getKnowledge()).toEqual([]);
+});
+test('setKey / getKey round-trip', () => {
+  StorageService.setKey('openai', 'sk-test');
+  expect(StorageService.getKey('openai')).toBe('sk-test');
+});
+test('removeKey clears the key', () => {
+  StorageService.setKey('openai', 'sk-test');
+  StorageService.removeKey('openai');
+  expect(StorageService.getKey('openai')).toBe('');
+});
+
+// ── RESPONSE_FORMATS ──────────────────────────────────────────────────
+suite('RESPONSE_FORMATS');
+
+test('all 5 formats exist', () => {
+  ['example','summary','howto','impact','full'].forEach(k => {
+    expect(RESPONSE_FORMATS[k]).toBeTruthy();
+  });
+});
+test('each format has a label', () => {
+  Object.values(RESPONSE_FORMATS).forEach(f => {
+    expect(typeof f.label).toBe('string');
+    expect(f.label.length).toBeGreaterThan(0);
+  });
+});
+test('each format has a prompt string', () => {
+  Object.values(RESPONSE_FORMATS).forEach(f => {
+    expect(typeof f.prompt).toBe('string');
+  });
+});
+test('full format has empty prompt (no instruction appended)', () => {
+  expect(RESPONSE_FORMATS.full.prompt).toBe('');
+});
+test('non-full formats have non-empty prompts', () => {
+  ['example','summary','howto','impact'].forEach(k => {
+    expect(RESPONSE_FORMATS[k].prompt.length).toBeGreaterThan(0);
+  });
+});
+
+// ── BRAIN_WRAPPERS ────────────────────────────────────────────────────
+suite('BRAIN_WRAPPERS');
+
+const ROLES   = ['product-owner','business-analyst','scrum-master','founder','manager'];
+const LEVELS  = ['beginner','learning','experienced'];
+
+test('all 15 role×level combinations exist', () => {
+  ROLES.forEach(role => LEVELS.forEach(level => {
+    const key = `${role}-${level}`;
+    expect(BRAIN_WRAPPERS[key]).toBeTruthy();
+  }));
+});
+test('each wrapper is a non-empty string', () => {
+  Object.values(BRAIN_WRAPPERS).forEach(w => {
+    expect(typeof w).toBe('string');
+    expect(w.length).toBeGreaterThan(20);
+  });
+});
+test('beginner wrappers mention defining terms or explaining', () => {
+  ROLES.forEach(role => {
+    const w = BRAIN_WRAPPERS[`${role}-beginner`].toLowerCase();
+    const hasBeginner = w.includes('no') || w.includes('define') || w.includes('basic') || w.includes('no assumed') || w.includes('skip all') || w.includes('no jargon');
+    expect(hasBeginner).toBeTruthy();
+  });
+});
+test('experienced wrappers mention precision or depth', () => {
+  ROLES.forEach(role => {
+    const w = BRAIN_WRAPPERS[`${role}-experienced`].toLowerCase();
+    const hasDepth = w.includes('precise') || w.includes('depth') || w.includes('tradeoff') || w.includes('peer') || w.includes('skip basics') || w.includes('technical') || w.includes('advanced');
+    expect(hasDepth).toBeTruthy();
+  });
+});
+
+// ── BrainService ──────────────────────────────────────────────────────
+suite('BrainService');
+
+test('isSetup returns false with no profile', () => {
+  BrainService._profile = null;
+  expect(BrainService.isSetup()).toBeFalsy();
+});
+test('isSetup returns false with incomplete profile', () => {
+  BrainService._profile = { role: 'product-owner' };
+  expect(BrainService.isSetup()).toBeFalsy();
+});
+test('isSetup returns true with complete profile', () => {
+  BrainService._profile = { role: 'product-owner', level: 'beginner', setupComplete: true };
+  expect(BrainService.isSetup()).toBeTruthy();
+});
+
+test('getWrapper returns empty string with no profile', () => {
+  BrainService._profile = null;
+  expect(BrainService.getWrapper()).toBe('');
+});
+test('getWrapper returns pre-built wrapper for role+level', () => {
+  BrainService._profile = { role: 'product-owner', level: 'beginner' };
+  expect(BrainService.getWrapper()).toBe(BRAIN_WRAPPERS['product-owner-beginner']);
+});
+test('getWrapper prefers custom wrapper over pre-built', () => {
+  BrainService._profile = { role: 'product-owner', level: 'beginner', wrapper: 'Custom wrapper text' };
+  expect(BrainService.getWrapper()).toBe('Custom wrapper text');
+});
+
+test('getSystemPrefix returns empty string with no profile', () => {
+  BrainService._profile = null;
+  expect(BrainService.getSystemPrefix()).toBe('');
+});
+test('getSystemPrefix returns wrapper text when no topics', () => {
+  BrainService._profile = { role: 'product-owner', level: 'beginner', topicsLearned: [] };
+  const prefix = BrainService.getSystemPrefix();
+  expect(prefix).toContain('Product Owner');
+  expect(prefix).not.toContain('Previously explored');
+});
+test('getSystemPrefix appends topic list when topics exist', () => {
+  BrainService._profile = { role: 'product-owner', level: 'beginner', topicsLearned: ['REST APIs', 'OAuth'] };
+  const prefix = BrainService.getSystemPrefix();
+  expect(prefix).toContain('Previously explored');
+  expect(prefix).toContain('REST APIs');
+  expect(prefix).toContain('OAuth');
+});
+test('getSystemPrefix caps topics at last 10', () => {
+  BrainService._profile = {
+    role: 'product-owner', level: 'beginner',
+    topicsLearned: ['T1','T2','T3','T4','T5','T6','T7','T8','T9','T10','T11','T12'],
+  };
+  const prefix = BrainService.getSystemPrefix();
+  expect(prefix).toContain('T12');
+  expect(prefix).not.toContain('T1,');  // T1 should be excluded (beyond last 10)
+});
+
+test('getDefaultFormat returns example for beginner', () => {
+  BrainService._profile = { level: 'beginner' };
+  expect(BrainService.getDefaultFormat()).toBe('example');
+});
+test('getDefaultFormat returns summary for learning', () => {
+  BrainService._profile = { level: 'learning' };
+  expect(BrainService.getDefaultFormat()).toBe('summary');
+});
+test('getDefaultFormat returns full for experienced', () => {
+  BrainService._profile = { level: 'experienced' };
+  expect(BrainService.getDefaultFormat()).toBe('full');
+});
+test('getDefaultFormat returns example when no profile', () => {
+  BrainService._profile = null;
+  expect(BrainService.getDefaultFormat()).toBe('example');
+});
+
+test('addTopic is a no-op when profile is null', () => {
+  BrainService._profile = null;
+  BrainService.addTopic('REST APIs');  // should not throw
+  expect(true).toBeTruthy();
+});
+test('addTopic strips filler words and adds topic', () => {
+  mockLS.clear();
+  BrainService._profile = { role: 'product-owner', level: 'beginner', topicsLearned: [], setupComplete: true };
+  BrainService.addTopic('What is OAuth?');
+  expect(BrainService._profile.topicsLearned).toContain('OAuth');
+});
+test('addTopic does not add duplicate (case-insensitive)', () => {
+  mockLS.clear();
+  BrainService._profile = { role: 'product-owner', level: 'beginner', topicsLearned: ['OAuth'], setupComplete: true };
+  BrainService.addTopic('oauth');
+  expect(BrainService._profile.topicsLearned.length).toBe(1);
+});
+test('addTopic persists to localStorage', () => {
+  mockLS.clear();
+  BrainService._profile = { role: 'product-owner', level: 'beginner', topicsLearned: [], setupComplete: true };
+  BrainService.addTopic('TCP Basics');
+  const saved = StorageService.getBrain();
+  expect(saved.topicsLearned).toContain('TCP Basics');
+});
+
+test('detectCategory: APIs', () => {
+  expect(BrainService.detectCategory('what is REST API')).toBe('apis');
+  expect(BrainService.detectCategory('how does OAuth work')).toBe('apis');
+  expect(BrainService.detectCategory('what is a webhook')).toBe('apis');
+});
+test('detectCategory: databases', () => {
+  expect(BrainService.detectCategory('what is SQL')).toBe('databases');
+  expect(BrainService.detectCategory('how does database indexing work')).toBe('databases');
+  expect(BrainService.detectCategory('what is Postgres')).toBe('databases');
+});
+test('detectCategory: security', () => {
+  expect(BrainService.detectCategory('what is JWT')).toBe('security');
+  expect(BrainService.detectCategory('how does SSL work')).toBe('security');
+  expect(BrainService.detectCategory('what is XSS')).toBe('security');
+});
+test('detectCategory: cloud', () => {
+  expect(BrainService.detectCategory('what is AWS')).toBe('cloud');
+  expect(BrainService.detectCategory('how does Docker work')).toBe('cloud');
+  expect(BrainService.detectCategory('what is Kubernetes')).toBe('cloud');
+});
+test('detectCategory: agile', () => {
+  expect(BrainService.detectCategory('what is a sprint')).toBe('agile');
+  expect(BrainService.detectCategory('how does Scrum work')).toBe('agile');
+  expect(BrainService.detectCategory('what is kanban')).toBe('agile');
+});
+test('detectCategory: system-design', () => {
+  expect(BrainService.detectCategory('what is microservice architecture')).toBe('system-design');
+  expect(BrainService.detectCategory('what is system design')).toBe('system-design');
+});
+test('detectCategory: networking', () => {
+  expect(BrainService.detectCategory('what is TCP')).toBe('networking');
+  expect(BrainService.detectCategory('how does DNS work')).toBe('networking');
+});
+test('detectCategory: product', () => {
+  expect(BrainService.detectCategory('what is a product roadmap')).toBe('product');
+  expect(BrainService.detectCategory('how do user personas work')).toBe('product');
+});
+test('detectCategory: general fallback', () => {
+  expect(BrainService.detectCategory('what is the meaning of life')).toBe('general');
+  expect(BrainService.detectCategory('random unrelated topic')).toBe('general');
+});
+
+// ── GitHubService ─────────────────────────────────────────────────────
+suite('GitHubService');
+
+test('isConnected returns false with no config', () => {
+  GitHubService._config = null;
+  expect(GitHubService.isConnected()).toBeFalsy();
+});
+test('isConnected returns false with missing pat', () => {
+  GitHubService._config = { owner: 'user', repo: 'kb', connected: true };
+  expect(GitHubService.isConnected()).toBeFalsy();
+});
+test('isConnected returns false with missing owner', () => {
+  GitHubService._config = { pat: 'ghp_abc', repo: 'kb', connected: true };
+  expect(GitHubService.isConnected()).toBeFalsy();
+});
+test('isConnected returns false with connected:false', () => {
+  GitHubService._config = { pat: 'ghp_abc', owner: 'user', repo: 'kb', connected: false };
+  expect(GitHubService.isConnected()).toBeFalsy();
+});
+test('isConnected returns true with all fields', () => {
+  GitHubService._config = { pat: 'ghp_abc', owner: 'user', repo: 'kb', connected: true };
+  expect(GitHubService.isConnected()).toBeTruthy();
+});
+test('load reads from StorageService', () => {
+  mockLS.clear();
+  const cfg = { pat: 'ghp_xyz', owner: 'jo', repo: 'brain', connected: true };
+  StorageService.setGitHub(cfg);
+  GitHubService.load();
+  expect(GitHubService.isConnected()).toBeTruthy();
+});
+
+// ── KnowledgeService ──────────────────────────────────────────────────
+suite('KnowledgeService');
+
+test('buildFaq: basic Q&A pair', () => {
+  const messages = [
+    { role: 'user', content: 'What is REST?' },
+    { role: 'assistant', content: 'REST is an architectural style.' },
+  ];
+  const faq = KnowledgeService.buildFaq(messages);
+  expect(faq).toContain('## What is REST?');
+  expect(faq).toContain('REST is an architectural style.');
+});
+test('buildFaq: multiple Q&A pairs joined by ---', () => {
+  const messages = [
+    { role: 'user',      content: 'What is REST?' },
+    { role: 'assistant', content: 'REST is an architectural style.' },
+    { role: 'user',      content: 'What is OAuth?' },
+    { role: 'assistant', content: 'OAuth is an authorization framework.' },
+  ];
+  const faq = KnowledgeService.buildFaq(messages);
+  expect(faq).toContain('---');
+  expect(faq).toContain('## What is OAuth?');
+  expect(faq).toContain('OAuth is an authorization framework.');
+});
+test('buildFaq: empty messages returns empty string', () => {
+  expect(KnowledgeService.buildFaq([])).toBe('');
+});
+test('buildFaq: skips user message with no following assistant', () => {
+  const messages = [
+    { role: 'user', content: 'What is REST?' },
+    { role: 'user', content: 'What is OAuth?' },
+    { role: 'assistant', content: 'OAuth is an authorization framework.' },
+  ];
+  const faq = KnowledgeService.buildFaq(messages);
+  expect(faq).not.toContain('## What is REST?');
+  expect(faq).toContain('## What is OAuth?');
+});
+test('buildFaq: only user messages returns empty string', () => {
+  const messages = [
+    { role: 'user', content: 'What is REST?' },
+    { role: 'user', content: 'What is OAuth?' },
+  ];
+  expect(KnowledgeService.buildFaq(messages)).toBe('');
+});
+
+test('buildDeepDive: returns only assistant content', () => {
+  const messages = [
+    { role: 'user',      content: 'What is REST?' },
+    { role: 'assistant', content: 'REST is an architectural style.' },
+    { role: 'user',      content: 'What is OAuth?' },
+    { role: 'assistant', content: 'OAuth is an authorization framework.' },
+  ];
+  const dd = KnowledgeService.buildDeepDive(messages);
+  expect(dd).toContain('REST is an architectural style.');
+  expect(dd).toContain('OAuth is an authorization framework.');
+  expect(dd).not.toContain('What is REST?');
+  expect(dd).not.toContain('What is OAuth?');
+});
+test('buildDeepDive: multiple responses joined by ---', () => {
+  const messages = [
+    { role: 'user',      content: 'Q1' },
+    { role: 'assistant', content: 'A1' },
+    { role: 'user',      content: 'Q2' },
+    { role: 'assistant', content: 'A2' },
+  ];
+  expect(KnowledgeService.buildDeepDive(messages)).toContain('---');
+});
+test('buildDeepDive: no assistant messages returns empty string', () => {
+  const messages = [{ role: 'user', content: 'What is REST?' }];
+  expect(KnowledgeService.buildDeepDive(messages)).toBe('');
+});
+test('buildDeepDive: empty messages returns empty string', () => {
+  expect(KnowledgeService.buildDeepDive([])).toBe('');
+});
+
+test('titleFromMessages: strips "what is"', () => {
+  const msgs = [{ role: 'user', content: 'what is REST?' }];
+  expect(KnowledgeService.titleFromMessages(msgs)).toBe('Rest');
+});
+test('titleFromMessages: strips "how does"', () => {
+  const msgs = [{ role: 'user', content: 'how does OAuth work?' }];
+  const title = KnowledgeService.titleFromMessages(msgs);
+  expect(title).not.toContain('how does');
+});
+test('titleFromMessages: returns Untitled for empty messages', () => {
+  expect(KnowledgeService.titleFromMessages([])).toBe('Untitled');
+});
+test('titleFromMessages: returns Untitled when no user message', () => {
+  const msgs = [{ role: 'assistant', content: 'Hello!' }];
+  expect(KnowledgeService.titleFromMessages(msgs)).toBe('Untitled');
+});
+test('titleFromMessages: limits to 8 words', () => {
+  const msgs = [{ role: 'user', content: 'a b c d e f g h i j k l m' }];
+  const words = KnowledgeService.titleFromMessages(msgs).split(' ');
+  expect(words.length <= 8).toBeTruthy();
+});
+test('titleFromMessages: title-cases the result', () => {
+  const msgs = [{ role: 'user', content: 'what is rest api design?' }];
+  const title = KnowledgeService.titleFromMessages(msgs);
+  expect(title.charAt(0)).toMatch(/[A-Z]/);
+});
+
+test('toSlug: basic title', () => {
+  expect(KnowledgeService.toSlug('What is REST?')).toBe('what-is-rest');
+});
+test('toSlug: strips special characters', () => {
+  // '/' is stripped, spaces collapse to single dash → 'tcpip-networking'
+  expect(KnowledgeService.toSlug('TCP/IP & Networking!')).toBe('tcpip-networking');
+  const slug = KnowledgeService.toSlug('Hello, World! (Test)');
+  expect(slug).toMatch(/^[a-z0-9-]+$/);
+});
+test('toSlug: spaces become hyphens', () => {
+  expect(KnowledgeService.toSlug('hello world')).toBe('hello-world');
+});
+test('toSlug: empty string returns "note"', () => {
+  expect(KnowledgeService.toSlug('')).toBe('note');
+});
+test('toSlug: all special chars returns "note"', () => {
+  expect(KnowledgeService.toSlug('!!!')).toBe('note');
+});
+test('toSlug: truncates at 60 chars', () => {
+  const long = 'a '.repeat(40).trim();
+  expect(KnowledgeService.toSlug(long).length <= 60).toBeTruthy();
+});
+
+test('toMarkdown: includes Jekyll frontmatter', () => {
+  const item = { title: 'REST APIs', date: '2026-02-28', slug: 'rest-apis', category: 'apis', type: 'faq', content: '## What is REST?\n\nREST is great.' };
+  const md = KnowledgeService.toMarkdown(item);
+  expect(md).toStartWith('---');
+  expect(md).toContain('title: "REST APIs"');
+  expect(md).toContain('date: 2026-02-28');
+  expect(md).toContain('layout: post');
+  expect(md).toContain('type: faq');
+  expect(md).toContain('## What is REST?');
+});
+test('toMarkdown: escapes double quotes in title', () => {
+  const item = { title: 'Say "Hello"', date: '2026-02-28', slug: 'say-hello', category: 'general', type: 'faq', content: 'body' };
+  const md = KnowledgeService.toMarkdown(item);
+  expect(md).toContain('title: "Say \\"Hello\\""');
+});
+
+test('list: returns sorted by createdAt descending', () => {
+  mockLS.clear();
+  StorageService.setKnowledge([
+    { id: '1', createdAt: 1000, title: 'Old' },
+    { id: '2', createdAt: 3000, title: 'New' },
+    { id: '3', createdAt: 2000, title: 'Mid' },
+  ]);
+  const list = KnowledgeService.list();
+  expect(list[0].title).toBe('New');
+  expect(list[1].title).toBe('Mid');
+  expect(list[2].title).toBe('Old');
+});
+test('save: adds new item', () => {
+  mockLS.clear();
+  KnowledgeService.save({ id: 'k1', title: 'Test', createdAt: 1 });
+  expect(KnowledgeService.list().length).toBe(1);
+});
+test('save: updates existing item by id', () => {
+  mockLS.clear();
+  KnowledgeService.save({ id: 'k1', title: 'Original', createdAt: 1 });
+  KnowledgeService.save({ id: 'k1', title: 'Updated', createdAt: 1 });
+  const list = KnowledgeService.list();
+  expect(list.length).toBe(1);
+  expect(list[0].title).toBe('Updated');
+});
+test('delete: removes item by id', () => {
+  mockLS.clear();
+  KnowledgeService.save({ id: 'k1', title: 'Keep', createdAt: 2 });
+  KnowledgeService.save({ id: 'k2', title: 'Delete', createdAt: 1 });
+  KnowledgeService.delete('k2');
+  const list = KnowledgeService.list();
+  expect(list.length).toBe(1);
+  expect(list[0].title).toBe('Keep');
+});
+test('delete: no-op for unknown id', () => {
+  mockLS.clear();
+  KnowledgeService.save({ id: 'k1', title: 'Keep', createdAt: 1 });
+  KnowledgeService.delete('nonexistent');
+  expect(KnowledgeService.list().length).toBe(1);
+});
+
+// ── MessageRenderer ───────────────────────────────────────────────────
+suite('MessageRenderer');
+
+test('escape: escapes & < > " \'', () => {
+  expect(MessageRenderer.escape('a&b')).toBe('a&amp;b');
+  expect(MessageRenderer.escape('<b>')).toBe('&lt;b&gt;');
+  expect(MessageRenderer.escape('"hi"')).toBe('&quot;hi&quot;');
+  expect(MessageRenderer.escape("it's")).toBe('it&#39;s');
+});
+test('escape: leaves safe strings unchanged', () => {
+  expect(MessageRenderer.escape('Hello World 123')).toBe('Hello World 123');
+});
+
+test('renderMarkdown: H1', () => {
+  expect(MessageRenderer.renderMarkdown('# Title')).toContain('<h1>Title</h1>');
+});
+test('renderMarkdown: H2', () => {
+  expect(MessageRenderer.renderMarkdown('## Section')).toContain('<h2>Section</h2>');
+});
+test('renderMarkdown: H3', () => {
+  expect(MessageRenderer.renderMarkdown('### Sub')).toContain('<h3>Sub</h3>');
+});
+test('renderMarkdown: bold **text**', () => {
+  expect(MessageRenderer.renderMarkdown('**bold**')).toContain('<strong>bold</strong>');
+});
+test('renderMarkdown: italic *text*', () => {
+  expect(MessageRenderer.renderMarkdown('*italic*')).toContain('<em>italic</em>');
+});
+test('renderMarkdown: inline code', () => {
+  expect(MessageRenderer.renderMarkdown('use `npm install`')).toContain('<code>npm install</code>');
+});
+test('renderMarkdown: fenced code block', () => {
+  const md = '```js\nconsole.log("hi");\n```';
+  const html = MessageRenderer.renderMarkdown(md);
+  expect(html).toContain('<pre><code');
+  expect(html).toContain('console.log');
+});
+test('renderMarkdown: unordered list', () => {
+  const md = '- item one\n- item two';
+  const html = MessageRenderer.renderMarkdown(md);
+  expect(html).toContain('<ul>');
+  expect(html).toContain('<li>');
+  expect(html).toContain('item one');
+});
+test('renderMarkdown: ordered list', () => {
+  const md = '1. first\n2. second';
+  const html = MessageRenderer.renderMarkdown(md);
+  expect(html).toContain('<ol>');
+  expect(html).toContain('<li>');
+});
+test('renderMarkdown: blockquote', () => {
+  expect(MessageRenderer.renderMarkdown('> quote text')).toContain('<blockquote>');
+});
+test('renderMarkdown: horizontal rule', () => {
+  expect(MessageRenderer.renderMarkdown('---')).toContain('<hr>');
+});
+test('renderMarkdown: link', () => {
+  const html = MessageRenderer.renderMarkdown('[Google](https://google.com)');
+  expect(html).toContain('href="https://google.com"');
+  expect(html).toContain('Google');
+});
+test('renderMarkdown: escapes XSS in paragraph text', () => {
+  const html = MessageRenderer.renderMarkdown('<script>alert("xss")</script>');
+  expect(html).not.toContain('<script>');
+  expect(html).toContain('&lt;script&gt;');
+});
+test('renderMarkdown: escapes XSS in code block', () => {
+  const html = MessageRenderer.renderMarkdown('```\n<script>bad</script>\n```');
+  expect(html).not.toContain('<script>');
+});
+test('renderMarkdown: empty string returns empty string', () => {
+  expect(MessageRenderer.renderMarkdown('')).toBe('');
+});
+test('renderMarkdown: plain paragraph', () => {
+  expect(MessageRenderer.renderMarkdown('Hello world')).toContain('<p>Hello world</p>');
+});
+test('renderMarkdown: code block with language class', () => {
+  const html = MessageRenderer.renderMarkdown('```python\nx = 1\n```');
+  expect(html).toContain('class="language-python"');
+});
+test('renderMarkdown: bold __text__ variant', () => {
+  expect(MessageRenderer.renderMarkdown('__bold__')).toContain('<strong>bold</strong>');
+});
+test('renderMarkdown: italic _text_ variant', () => {
+  expect(MessageRenderer.renderMarkdown('_italic_')).toContain('<em>italic</em>');
+});
+
+/* ── Render results ──────────────────────────────────────────────────── */
+const total = _passed + _failed;
+const summaryEl = document.getElementById('summary');
+summaryEl.innerHTML = `
+  <span class="pass">${_passed} passed</span> /
+  <span class="fail">${_failed} failed</span> /
+  ${total} total
+`;
+
+const outputEl = document.getElementById('output');
+_suites.forEach(s => {
+  const div = document.createElement('div');
+  div.className = 'suite';
+  div.innerHTML = `<div class="suite-title">${s.name} (${s.tests.filter(t=>t.ok).length}/${s.tests.length})</div>`;
+  s.tests.forEach(t => {
+    const row = document.createElement('div');
+    row.className = 'test';
+    row.innerHTML = `
+      <div class="badge ${t.ok ? 'ok' : 'fail'}">${t.ok ? '✓' : '✗'}</div>
+      <div>
+        <div class="test-name">${t.name}</div>
+        ${!t.ok ? `<div class="test-error">${t.error}</div>` : ''}
+      </div>`;
+    div.appendChild(row);
+  });
+  outputEl.appendChild(div);
+});
+
+// Title update
+document.title = `Tests: ${_passed}✓ ${_failed}✗ — PO Brain`;
+</script>
+</body>
+</html>
